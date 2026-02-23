@@ -1,0 +1,100 @@
+"""Core type definitions for Activity Intelligence.
+
+Defines data classes for pose landmarks, tracking state, and rep events.
+"""
+
+from dataclasses import dataclass
+from datetime import datetime
+from enum import Enum
+
+
+class TrackingState(Enum):
+    """Finite State Machine states for push-up rep counting."""
+
+    IDLE = "idle"  # Waiting for rep to start (arms down, body relaxed)
+    LOWERING = "lowering"  # User is lowering body (elbow bending)
+    BOTTOM = "bottom"  # User reached bottom position (elbows ~90 degrees)
+    RISING = "rising"  # User is rising back up (elbow extending)
+    TOP = "top"  # User reached top position (arms nearly straight)
+    POSTURE_ERROR = "posture_error"  # Invalid posture detected
+
+
+@dataclass
+class Landmark:
+    """A single body keypoint with position and confidence.
+
+    Attributes:
+        x: Normalized x coordinate (typically 0.0 to 1.0, can extend slightly beyond).
+        y: Normalized y coordinate (typically 0.0 to 1.0, can extend slightly beyond).
+        z: Depth coordinate (relative to hip).
+        confidence: Confidence score (0.0 to 1.0).
+    """
+
+    x: float
+    y: float
+    z: float
+    confidence: float
+
+    def __post_init__(self) -> None:
+        """Validate landmark values.
+        
+        Note: MediaPipe x,y coordinates are normalized to the frame but can extend
+        beyond [0, 1] when body parts are outside the visible frame.
+        We only validate confidence which must be in [0, 1].
+        """
+        if not (0.0 <= self.confidence <= 1.0):
+            raise ValueError(f"confidence must be in [0, 1], got {self.confidence}")
+
+
+@dataclass
+class PoseResult:
+    """Complete pose estimation result from pose estimator.
+
+    Attributes:
+        frame_id: Sequential frame number.
+        timestamp: Timestamp when frame was captured.
+        landmarks: Dictionary mapping joint names to Landmark objects.
+        confidence: Overall pose confidence (0.0 to 1.0).
+    """
+
+    frame_id: int
+    timestamp: datetime
+    landmarks: dict[str, Landmark]
+    confidence: float
+
+    def __post_init__(self) -> None:
+        """Validate pose result."""
+        if not (0.0 <= self.confidence <= 1.0):
+            raise ValueError(f"confidence must be in [0, 1], got {self.confidence}")
+
+
+@dataclass
+class RepEvent:
+    """A completed push-up repetition with metadata.
+
+    Attributes:
+        rep_number: Sequence number of rep (1-based).
+        session_id: ID of the session this rep belongs to.
+        timestamp: When the rep was completed.
+        duration_seconds: How long the rep took (lowering + rising).
+        max_depth: Maximum elbow angle during rep (0-180 degrees).
+        posture_valid: Whether posture was correct throughout.
+        feedback: Optional feedback string (e.g., "Good form!" or "Keep back straight").
+    """
+
+    rep_number: int
+    session_id: str
+    timestamp: datetime
+    duration_seconds: float
+    max_depth: float
+    posture_valid: bool
+    feedback: str = "Good form!"
+
+    def __post_init__(self) -> None:
+        """Validate rep event."""
+        if self.rep_number < 1:
+            raise ValueError(f"rep_number must be >= 1, got {self.rep_number}")
+        if not (0.0 <= self.max_depth <= 180.0):
+            raise ValueError(f"max_depth must be in [0, 180], got {self.max_depth}")
+        if self.duration_seconds < 0:
+            raise ValueError(f"duration_seconds must be >= 0, got {self.duration_seconds}")

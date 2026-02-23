@@ -1,0 +1,151 @@
+"""Main camera loop for real-time push-up tracking.
+
+Orchestrates pose estimation, rep counting, and overlay rendering.
+"""
+
+import logging
+import cv2
+from datetime import datetime
+from ..pose.mediapipe_estimator import MediaPipePoseEstimator
+from ..tracking.rep_counter import RepCounter
+from ..storage.db import SessionDatabase
+from ..storage.repo import SessionRepository
+from ..metrics.calories import estimate_calories
+from ..ui.overlay import OverlayRenderer
+
+logger = logging.getLogger(__name__)
+
+
+class CameraLoop:
+    """Main camera loop orchestrator."""
+
+    def __init__(
+        self,
+        camera_index: int = 0,
+        user_weight_kg: float = 70.0,
+        db_path: str = "activity_intelligence.db",
+        target_fps: int = 30,
+    ):
+        """Initialize camera loop.
+
+        Args:
+            camera_index: Camera device index (0 for default).
+            user_weight_kg: User weight in kg.
+            db_path: Path to SQLite database.
+            target_fps: Target FPS for processing.
+        """
+        self.camera_index = camera_index
+        self.user_weight_kg = user_weight_kg
+        self.target_fps = target_fps
+
+        # Initialize components
+        self.pose_estimator = MediaPipePoseEstimator(model_complexity=1)
+        self.rep_counter = RepCounter(user_weight_kg=user_weight_kg)
+        self.overlay_renderer = OverlayRenderer(draw_skeleton=True)
+
+        # Initialize storage
+        self.db = SessionDatabase(db_path)
+        self.repo = SessionRepository(self.db)
+        self.repo.save_session(self.rep_counter.session_id, user_weight_kg)
+
+        logger.info(
+            f"CameraLoop initialized: "
+            f"camera_index={camera_index}, "
+            f"user_weight={user_weight_kg}kg, "
+            f"session_id={self.rep_counter.session_id}"
+        )
+
+    def run(self, max_frames: int = 0) -> dict:
+        """Run camera loop until user exits or max frames reached.
+
+        Args:
+            max_frames: Maximum frames to process (0 = unlimited).
+
+        Returns:
+            Summary dictionary with session stats.
+        """
+        cap = cv2.VideoCapture(self.camera_index)
+
+        if not cap.isOpened():
+            logger.error(f"Failed to open camera {self.camera_index}")
+            return {}
+
+        try:
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+
+            frame_count = 0
+
+            logger.info(
+                "Camera loop started. Press 'q' to quit, 's' to save session."
+            )
+
+            while True:
+                ret, frame = cap.read()
+                if not ret:
+                    logger.warning("Failed to read frame")
+                    break
+
+                frame_count += 1
+
+                if max_frames > 0 and frame_count > max_frames:
+                    logger.info(f"Reached max frames limit: {max_frames}")
+                    break
+
+                # Estimate pose
+                pose_result = self.pose_estimator.estimate(frame)
+
+                # Update rep counter
+                rep_count, feedback, state = self.rep_counter.process_frame(pose_result)
+
+                # Save new reps to database
+                for rep_event in self.rep_counter.rep_events:
+                    self.repo.save_rep(rep_event)
+
+                # Render overlay
+                frame_with_overlay = self.overlay_renderer.render(
+                    frame,
+                    pose_result,
+                    rep_count,
+                    feedback,
+                    state,
+                )
+
+                # Display frame
+                cv2.imshow("Activity Intelligence - Push-up Tracker", frame_with_overlay)
+
+                # Handle user input
+                key = cv2.waitKey(1) & 0xFF
+                if key == ord("q"):
+                    logger.info("User pressed 'q', exiting loop")
+                    break
+                elif key == ord("r"):
+                    logger.info("User pressed 'r', resetting counter")
+                    self.rep_counter.reset()
+                    self.repo.save_session(self.rep_counter.session_id, self.user_weight_kg)
+
+        finally:
+            cap.release()
+            cv2.destroyAllWindows()
+            self.repo.end_session(self.rep_counter.session_id)
+            logger.info("Camera released and windows destroyed")
+
+        # Return summary
+        summary = self.rep_counter.get_summary()
+        summary["elapsed_frames"] = frame_count
+
+        # Estimate calories
+        calories = estimate_calories(
+            self.user_weight_kg,
+            summary.get("total_duration_seconds", 0.0),
+        )
+        summary["estimated_calories"] = calories
+
+        logger.info(f"Session summary: {summary}")
+
+        return summary
+
+    def close(self) -> None:
+        """Clean up resources."""
+        self.db.close()
+        logger.info("CameraLoop closed")
