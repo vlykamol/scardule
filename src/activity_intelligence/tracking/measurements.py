@@ -33,7 +33,8 @@ class Measurement:
     Attributes:
         kind: A key of MEASUREMENT_JOINTS.
         joints: Joint names. "elbow" follows `side`; "left_elbow" is always the left one.
-        side: "auto" (the more clearly visible side), "left", "right" or "average".
+        side: "auto" (the more clearly visible side), "left", "right", "average", or
+            "lower" (the side whose shoulder is lower in the picture).
         relative_to: For distances, a chain of joints whose length counts as 1. Without it
             the unit is the picture's height, which changes with distance to the camera.
         min_visibility: Joints less visible than this make the measurement unknown.
@@ -53,8 +54,12 @@ class Measurement:
             values = [self._measure_side(landmarks, side, pose.aspect_ratio) for side in SIDES]
             known = [value for value in values if value is not None]
             return sum(known) / len(known) if known else None
-        side = self._auto_side(landmarks) if self.side == "auto" else self.side
-        return self._measure_side(landmarks, side, pose.aspect_ratio)
+        side: str | None = self.side
+        if side == "auto":
+            side = self._auto_side(landmarks)
+        elif side == "lower":
+            side = lower_side(pose, self.min_visibility)
+        return self._measure_side(landmarks, side, pose.aspect_ratio) if side else None
 
     def _auto_side(self, landmarks: dict[str, Landmark]) -> str:
         sideless = tuple(j for j in self.joints + self.relative_to if not is_one_sided(j))
@@ -104,6 +109,19 @@ class Measurement:
 def is_one_sided(joint: str) -> bool:
     """Whether the joint name already says left or right."""
     return joint.startswith(("left_", "right_"))
+
+
+def lower_side(pose: PoseResult, min_visibility: float) -> str | None:
+    """The person's own side whose shoulder is lower in the picture.
+
+    Returns None if either shoulder is seen less clearly than `min_visibility`.
+    """
+    left, right = (pose.landmarks.get(f"{side}_shoulder") for side in SIDES)
+    if left is None or right is None:
+        return None
+    if min(left.confidence, right.confidence) < min_visibility:
+        return None
+    return "left" if left.y > right.y else "right"
 
 
 def _image_distance(a: Landmark, b: Landmark, aspect_ratio: float) -> float:

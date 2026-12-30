@@ -2,7 +2,7 @@
 
 Every rep-based or timed hold exercise is one `.yaml` file. The file says what each state or held pose looks like, and the app does the rest: counting or timing, tips, the "done right" score, saving and calories. No Python is needed.
 
-The built-in files are in [`src/activity_intelligence/exercises/definitions/`](../src/activity_intelligence/exercises/definitions/): `push-up.yaml`, `squat.yaml`, `pull-up.yaml`, `crunch.yaml`, and `plank.yaml`.
+The built-in files are in [`src/activity_intelligence/exercises/definitions/`](../src/activity_intelligence/exercises/definitions/): `push-up.yaml`, `squat.yaml`, `pull-up.yaml`, `crunch.yaml`, `plank.yaml` and `side-plank.yaml`.
 
 ## Quick start
 
@@ -101,8 +101,8 @@ Joints: `mouth`, `shoulder`, `elbow`, `wrist`, `hip`, `knee`, `ankle`. Add `left
 
 Options:
 
-- `side`: `auto` (the side seen more clearly, the default), `left`, `right` or `average`. From the side, the far arm and leg are guesses, so avoid `average` there.
-- `relative_to`: for `drop`, `across` and `distance`. A chain of joints whose length counts as 1, such as `[shoulder, elbow, wrist]` for the length of the arm. **Use it:** without it, the value changes with the distance to the camera.
+- `side`: `auto` (the side seen more clearly, the default), `left`, `right`, `average`, or `lower` (the side whose shoulder is lower in the picture, such as the supporting side in a side plank). From the side, the far arm and leg are guesses, so avoid `average` there.
+- `relative_to`: for `drop`, `across`, `distance` and `line_offset`. A chain of joints whose length counts as 1, such as `[shoulder, elbow, wrist]` for the length of the arm. **Use it:** without it, the value changes with the distance to the camera.
 - `min_visibility`: ignore joints seen less clearly than this, 0 to 1 (0).
 
 Prefer angles and `relative_to` over `x` and `y`, which only work if the camera and the person stay in the same place.
@@ -176,6 +176,7 @@ Set `kind: hold` to describe an isometric hold such as a plank or wall sit. The 
 | `hold.min_seconds` | no | Seconds of good form before the hold begins (1.0) |
 | `hold.grace_seconds` | no | Ignore breaks shorter than this (0.5) |
 | `hold.end_seconds` | no | End the hold after this much broken form or lost pose (3.0) |
+| `hold.per_side` | no | `true` times the left and right sides as separate holds (`false`). The side is the one whose shoulder is lower. A new side must be seen for 1 second, so that a brief mix-up of left and right does not split a hold |
 | `hold.hint` | no | Message while holding good form (`Hold steady!`) |
 | `hold.start_hint` | no | Message before the hold begins |
 
@@ -204,6 +205,16 @@ hold:
     - pose:
         knee: {min: 75, max: 115}
       message: Bend your knees to about 90 degrees
+```
+
+`when` makes a rule apply only in some poses. `side-plank.yaml` uses it because either shoulder may be the lower one:
+
+```yaml
+    - pose:
+        shoulder_stack: {min: 0.15}
+      when:
+        shoulder_stack: {min: 0}
+      message: Stack your shoulders
 ```
 
 ## Limits of this format

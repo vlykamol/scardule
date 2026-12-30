@@ -13,7 +13,7 @@ An early-stage app that counts push-ups from a webcam using MediaPipe pose estim
 - 📹 **Real-time Pose Estimation**: Uses MediaPipe for efficient body pose detection
 - 🔄 **Rep Counting**: Counts a rep only after every state of the exercise was passed in order
 - 🧩 **Exercises as Files**: Push-ups, squats, pull-ups and crunches are described in `.yaml` files, and you can [add your own](docs/creating-exercises.md)
-- ⏱️ **Plank**: Times how long you hold it
+- ⏱️ **Plank and side plank**: Times how long you hold it, with left and right timed separately for side planks
 - 💪 **Done Right Score**: Shows the share of attempts done right, and why the others were missed
 - 📊 **Calorie Estimation**: MET-based energy expenditure calculation
 - 💾 **Session Persistence**: SQLite database for storing sessions and rep events
@@ -86,7 +86,7 @@ pytest tests/ -v
 # Basic usage (default: camera 0, weight 70kg)
 python -m activity_intelligence.app.cli --camera
 
-# Another exercise: push-up (default), squat, pull-up, crunch or plank
+# Another exercise: push-up (default), squat, pull-up, crunch, plank or side-plank
 python -m activity_intelligence.app.cli --camera --exercise squat
 
 # Your own exercise files
@@ -119,6 +119,7 @@ Use `--db`: the default, `activity_intelligence.db`, is a file tracked by Git in
 
 - **Pull-ups:** from the front or back, with your hands, head and hips in frame the whole time.
 - **Crunches:** from the side, with the camera low, your knees bent and your feet still. Very gentle crunches are not counted.
+- **Side planks:** facing the camera, with both shoulders in frame. The limits come from very little footage so far, so check the time with a stopwatch.
 - Only one person should be in view.
 
 **macOS:** the first run asks for camera access and then exits. Allow it, then run the command again.
@@ -226,7 +227,7 @@ Rep counting orchestration:
 Selectable exercises:
 - `definitions/`: One `.yaml` file per rep-based exercise
 - `state_exercise.py`: Runs any of those files
-- `hold_exercise.py`, `hold_timer.py`: Timed holds loaded from YAML (`definitions/plank.yaml`)
+- `hold_exercise.py`, `hold_timer.py`: Timed holds loaded from YAML (`definitions/plank.yaml`, `definitions/side-plank.yaml`)
 - `registry.py`: Finds an exercise by name
 
 ### `metrics/`
