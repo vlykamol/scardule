@@ -118,7 +118,7 @@ class SessionDatabase:
             rep_number: Rep sequence number (1-based).
             timestamp: When rep was completed.
             duration_seconds: Rep duration.
-            max_depth: Maximum elbow angle during rep.
+            max_depth: Elbow angle at the deepest point of the rep (lower = deeper).
             posture_valid: Whether posture was valid.
             feedback: Feedback message.
         """

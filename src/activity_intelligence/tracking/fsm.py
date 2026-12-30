@@ -9,20 +9,21 @@ from ..core.types import TrackingState
 
 logger = logging.getLogger(__name__)
 
-# Elbow angle thresholds (in degrees)
-ELBOW_TOP_THRESHOLD = 30.0  # Arms nearly straight
-ELBOW_TRANSITION_THRESHOLD = 60.0  # Rough midpoint for state transitions
-ELBOW_BOTTOM_THRESHOLD = 100.0  # Elbows bent, approaching 90 degrees
+# Elbow angle thresholds (in degrees), measured shoulder-elbow-wrist:
+# ~180 is a straight arm, and the angle shrinks as the elbow bends.
+ELBOW_TOP_THRESHOLD = 150.0  # Above this = arms nearly straight
+ELBOW_TRANSITION_THRESHOLD = 120.0  # Rough midpoint for state transitions
+ELBOW_BOTTOM_THRESHOLD = 100.0  # Below this = elbows bent, approaching 90 degrees
 
 
 class PushUpFSM:
     """Finite State Machine for tracking push-up repetitions.
 
     States and transitions:
-        IDLE -> LOWERING: Elbow angle decreases from extended position
-        LOWERING -> BOTTOM: Elbow angle > BOTTOM_THRESHOLD
-        BOTTOM -> RISING: Elbow angle starts increasing
-        RISING -> TOP: Elbow angle < TOP_THRESHOLD (rep complete)
+        IDLE -> LOWERING: Elbow angle < TRANSITION_THRESHOLD
+        LOWERING -> BOTTOM: Elbow angle < BOTTOM_THRESHOLD
+        BOTTOM -> RISING: Elbow angle > TRANSITION_THRESHOLD
+        RISING -> TOP: Elbow angle > TOP_THRESHOLD (rep complete)
         TOP -> LOWERING: Next rep begins
         Any state -> POSTURE_ERROR: Bad posture detected (external)
         POSTURE_ERROR -> IDLE: Reset on posture recovery
@@ -34,7 +35,7 @@ class PushUpFSM:
         self._last_elbow_angle = 180.0  # Assume arms extended initially
         self._rep_count = 0
         self._current_rep_start = None
-        self._current_rep_max_depth = 0.0
+        self._current_rep_max_depth = 180.0  # Smallest elbow angle seen this rep
         self._state_entry_time = datetime.now()
 
     @property
@@ -58,7 +59,8 @@ class PushUpFSM:
         """Update FSM with new elbow angle and posture status.
 
         Args:
-            elbow_angle: Current elbow angle in degrees (0-180).
+            elbow_angle: Current elbow angle in degrees (180 = straight arm).
+                0.0 means the elbow was not detected; such frames are ignored.
             posture_valid: Whether posture checks passed.
 
         Returns:
@@ -79,10 +81,14 @@ class PushUpFSM:
                 self._last_elbow_angle = elbow_angle
             return self._state, 0
 
+        # No elbow detected: hold state rather than read 0 as a fully bent arm
+        if elbow_angle <= 0.0:
+            return self._state, 0
+
         # Main state machine logic
         if self._state == TrackingState.IDLE:
-            # Wait for user to start lowering (elbow angle increasing)
-            if elbow_angle > ELBOW_TRANSITION_THRESHOLD:
+            # Wait for user to start lowering (elbow angle decreasing)
+            if elbow_angle < ELBOW_TRANSITION_THRESHOLD:
                 logger.debug("Starting rep: entering LOWERING state")
                 self.set_state(TrackingState.LOWERING)
                 self._current_rep_start = datetime.now()
@@ -90,21 +96,23 @@ class PushUpFSM:
 
         elif self._state == TrackingState.LOWERING:
             # Track depth as user lowers
-            self._current_rep_max_depth = max(self._current_rep_max_depth, elbow_angle)
+            self._current_rep_max_depth = min(self._current_rep_max_depth, elbow_angle)
             # Move to BOTTOM when elbow bends significantly
-            if elbow_angle > ELBOW_BOTTOM_THRESHOLD:
+            if elbow_angle < ELBOW_BOTTOM_THRESHOLD:
                 logger.debug("Bottom reached: entering BOTTOM state")
                 self.set_state(TrackingState.BOTTOM)
 
         elif self._state == TrackingState.BOTTOM:
-            # Wait for user to start rising (elbow angle decreasing)
-            if elbow_angle < ELBOW_TRANSITION_THRESHOLD:
+            # The deepest point is usually reached here, so keep tracking depth
+            self._current_rep_max_depth = min(self._current_rep_max_depth, elbow_angle)
+            # Wait for user to start rising (elbow angle increasing)
+            if elbow_angle > ELBOW_TRANSITION_THRESHOLD:
                 logger.debug("User rising: entering RISING state")
                 self.set_state(TrackingState.RISING)
 
         elif self._state == TrackingState.RISING:
             # Track as user rises; rep completes when elbow nearly straight
-            if elbow_angle < ELBOW_TOP_THRESHOLD:
+            if elbow_angle > ELBOW_TOP_THRESHOLD:
                 logger.debug("Rep complete: entering TOP state, incrementing count")
                 self.set_state(TrackingState.TOP)
                 self._rep_count += 1
@@ -112,7 +120,7 @@ class PushUpFSM:
 
         elif self._state == TrackingState.TOP:
             # Rep completed; wait for next rep to start
-            if elbow_angle > ELBOW_TRANSITION_THRESHOLD:
+            if elbow_angle < ELBOW_TRANSITION_THRESHOLD:
                 logger.debug("Starting next rep: re-entering LOWERING state")
                 self.set_state(TrackingState.LOWERING)
                 self._current_rep_start = datetime.now()
@@ -143,6 +151,6 @@ class PushUpFSM:
         self._last_elbow_angle = 180.0
         self._rep_count = 0
         self._current_rep_start = None
-        self._current_rep_max_depth = 0.0
+        self._current_rep_max_depth = 180.0
         self._state_entry_time = datetime.now()
         logger.info("FSM reset to IDLE state, rep count set to 0")

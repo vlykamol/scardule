@@ -77,7 +77,7 @@ class RepEvent:
         session_id: ID of the session this rep belongs to.
         timestamp: When the rep was completed.
         duration_seconds: How long the rep took (lowering + rising).
-        max_depth: Maximum elbow angle during rep (0-180 degrees).
+        max_depth: Elbow angle at the deepest point of the rep (0-180 degrees, lower = deeper).
         posture_valid: Whether posture was correct throughout.
         feedback: Optional feedback string (e.g., "Good form!" or "Keep back straight").
     """

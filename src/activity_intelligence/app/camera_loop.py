@@ -47,6 +47,7 @@ class CameraLoop:
         self.db = SessionDatabase(db_path)
         self.repo = SessionRepository(self.db)
         self.repo.save_session(self.rep_counter.session_id, user_weight_kg)
+        self._saved_rep_count = 0
 
         logger.info(
             f"CameraLoop initialized: "
@@ -99,8 +100,7 @@ class CameraLoop:
                 rep_count, feedback, state = self.rep_counter.process_frame(pose_result)
 
                 # Save new reps to database
-                for rep_event in self.rep_counter.rep_events:
-                    self.repo.save_rep(rep_event)
+                self._save_new_reps()
 
                 # Render overlay
                 frame_with_overlay = self.overlay_renderer.render(
@@ -122,6 +122,7 @@ class CameraLoop:
                 elif key == ord("r"):
                     logger.info("User pressed 'r', resetting counter")
                     self.rep_counter.reset()
+                    self._saved_rep_count = 0
                     self.repo.save_session(self.rep_counter.session_id, self.user_weight_kg)
 
         finally:
@@ -144,6 +145,12 @@ class CameraLoop:
         logger.info(f"Session summary: {summary}")
 
         return summary
+
+    def _save_new_reps(self) -> None:
+        """Persist reps completed since the last call, each exactly once."""
+        for rep_event in self.rep_counter.rep_events[self._saved_rep_count :]:
+            self.repo.save_rep(rep_event)
+            self._saved_rep_count += 1
 
     def close(self) -> None:
         """Clean up resources."""

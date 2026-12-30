@@ -1,0 +1,97 @@
+"""Tests for rep counting from landmarks through to the database."""
+
+import math
+from datetime import datetime
+
+import numpy as np
+import pytest
+
+from activity_intelligence.app import camera_loop as camera_loop_module
+from activity_intelligence.core.types import Landmark, PoseResult
+from activity_intelligence.tracking.rep_counter import RepCounter
+
+
+def make_pose(elbow_angle: float) -> PoseResult:
+    """Build a straight-bodied pose whose elbows are bent to the given angle."""
+    theta = math.radians(elbow_angle)
+    points = {
+        "shoulder": (0.3, 0.3),
+        "elbow": (0.3, 0.5),
+        "wrist": (0.3 + 0.2 * math.sin(theta), 0.5 - 0.2 * math.cos(theta)),
+        "hip": (0.6, 0.3),
+        "knee": (0.8, 0.3),
+    }
+    landmarks = {
+        f"{side}_{name}": Landmark(x=x, y=y, z=0.0, confidence=1.0)
+        for side in ("left", "right")
+        for name, (x, y) in points.items()
+    }
+    return PoseResult(frame_id=1, timestamp=datetime.now(), landmarks=landmarks, confidence=1.0)
+
+
+def push_up_angles(deepest: int, reps: int) -> list[int]:
+    """Elbow angles for push-ups from straight arms (170) down to `deepest` and back."""
+    one_rep = list(range(170, deepest, -5)) + list(range(deepest, 171, 5))
+    return one_rep * reps
+
+
+@pytest.mark.parametrize(("deepest", "expected"), [(70, 10), (90, 10), (125, 0)])
+def test_counts_realistic_push_ups(deepest, expected):
+    """Full push-ups count; shallow dips do not."""
+    counter = RepCounter()
+    for angle in push_up_angles(deepest, reps=10):
+        counter.process_frame(make_pose(angle))
+
+    assert counter.rep_count == expected
+    assert all(e.max_depth == pytest.approx(deepest) for e in counter.rep_events)
+
+
+def test_camera_loop_saves_each_rep_once(monkeypatch, tmp_path):
+    """Reps are stored once each, including after a mid-run reset."""
+    frames_per_set = len(push_up_angles(90, reps=3))
+    angles = iter(push_up_angles(90, reps=6))
+
+    class FakeEstimator:
+        def __init__(self, **kwargs):
+            pass
+
+        def estimate(self, frame):
+            return make_pose(next(angles))
+
+    class FakeCapture:
+        def __init__(self, index):
+            pass
+
+        def isOpened(self):
+            return True
+
+        def set(self, prop, value):
+            return True
+
+        def read(self):
+            return True, np.zeros((72, 128, 3), dtype=np.uint8)
+
+        def release(self):
+            pass
+
+    # Press 'r' (reset) after the first set of three, nothing otherwise
+    keys = iter([-1] * (frames_per_set - 1) + [ord("r")] + [-1] * frames_per_set)
+    monkeypatch.setattr(camera_loop_module, "MediaPipePoseEstimator", FakeEstimator)
+    monkeypatch.setattr(camera_loop_module.cv2, "VideoCapture", FakeCapture)
+    monkeypatch.setattr(camera_loop_module.cv2, "imshow", lambda *args: None)
+    monkeypatch.setattr(camera_loop_module.cv2, "waitKey", lambda delay: next(keys))
+    monkeypatch.setattr(camera_loop_module.cv2, "destroyAllWindows", lambda: None)
+
+    loop = camera_loop_module.CameraLoop(db_path=str(tmp_path / "test.db"))
+    first_session = loop.rep_counter.session_id
+    try:
+        summary = loop.run(max_frames=2 * frames_per_set)
+        second_session = loop.rep_counter.session_id
+
+        assert summary["total_reps"] == 3
+        assert second_session != first_session
+        for session_id in (first_session, second_session):
+            rows = loop.db.get_rep_events(session_id)
+            assert [row["rep_number"] for row in rows] == [1, 2, 3]
+    finally:
+        loop.close()
