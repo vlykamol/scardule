@@ -1,6 +1,6 @@
-"""Main camera loop for real-time push-up tracking.
+"""Main camera loop for real-time exercise tracking.
 
-Orchestrates pose estimation, rep counting, and overlay rendering.
+Orchestrates pose estimation, exercise tracking, persistence, and overlay rendering.
 """
 
 import logging
@@ -10,6 +10,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from ..core.types import HoldEvent, RepEvent
+from ..exercises import Exercise, PushUpExercise, create_exercise
 from ..metrics.calories import estimate_calories
 from ..pose.mediapipe_estimator import MediaPipePoseEstimator
 from ..storage.db import SessionDatabase
@@ -30,6 +32,7 @@ class CameraLoop:
         db_path: str = "activity_intelligence.db",
         target_fps: int = 30,
         record_dir: str | None = None,
+        exercise_name: str = "push-up",
     ):
         """Initialize camera loop.
 
@@ -39,6 +42,7 @@ class CameraLoop:
             db_path: Path to SQLite database.
             target_fps: Target FPS for processing.
             record_dir: Folder to save the raw camera video in (None = do not record).
+            exercise_name: Registered exercise CLI name (default: "push-up").
         """
         self.camera_index = camera_index
         self.user_weight_kg = user_weight_kg
@@ -48,20 +52,28 @@ class CameraLoop:
 
         # Initialize components
         self.pose_estimator = MediaPipePoseEstimator(model_complexity=1)
-        self.rep_counter = RepCounter(user_weight_kg=user_weight_kg)
+        self.exercise: Exercise = create_exercise(exercise_name, user_weight_kg=user_weight_kg)
+        # Keep rep_counter exposed for backwards compatibility with push-up callers/tests
+        self.rep_counter: RepCounter | None = (
+            self.exercise.counter if isinstance(self.exercise, PushUpExercise) else None
+        )
         self.overlay_renderer = OverlayRenderer(draw_skeleton=True)
 
         # Initialize storage
         self.db = SessionDatabase(db_path)
         self.repo = SessionRepository(self.db)
-        self.repo.save_session(self.rep_counter.session_id, user_weight_kg)
-        self._saved_rep_count = 0
+        self.repo.save_session(
+            self.exercise.session_id,
+            user_weight_kg,
+            exercise=self.exercise.name,
+        )
 
         logger.info(
             f"CameraLoop initialized: "
+            f"exercise={self.exercise.name}, "
             f"camera_index={camera_index}, "
             f"user_weight={user_weight_kg}kg, "
-            f"session_id={self.rep_counter.session_id}"
+            f"session_id={self.exercise.session_id}"
         )
 
     def run(self, max_frames: int = 0) -> dict:
@@ -85,7 +97,7 @@ class CameraLoop:
 
             frame_count = 0
 
-            logger.info("Camera loop started. Press 'q' to quit, 's' to save session.")
+            logger.info("Camera loop started. Press 'q' to quit, 'r' to reset session.")
 
             while True:
                 ret, frame = cap.read()
@@ -106,23 +118,28 @@ class CameraLoop:
                 # Estimate pose
                 pose_result = self.pose_estimator.estimate(frame)
 
-                # Update rep counter
-                rep_count, feedback, state = self.rep_counter.process_frame(pose_result)
+                # Update active exercise
+                status = self.exercise.process_frame(pose_result)
 
-                # Save new reps to database
-                self._save_new_reps()
+                # Persist newly completed reps or holds exactly once
+                self._save_events(status.new_reps, status.new_holds)
 
                 # Render overlay
                 frame_with_overlay = self.overlay_renderer.render(
                     frame,
                     pose_result,
-                    rep_count,
-                    feedback,
-                    state,
+                    int(status.progress),
+                    status.feedback,
+                    status.state,
+                    exercise_name=self.exercise.display_name,
+                    progress_label=status.progress_label or None,
+                    is_error=status.is_error,
+                    secondary_text=status.secondary_text,
                 )
 
                 # Display frame
-                cv2.imshow("Activity Intelligence - Push-up Tracker", frame_with_overlay)
+                window_title = f"Activity Intelligence - {self.exercise.display_name} Tracker"
+                cv2.imshow(window_title, frame_with_overlay)
 
                 # Handle user input
                 key = cv2.waitKey(1) & 0xFF
@@ -131,27 +148,34 @@ class CameraLoop:
                     break
                 elif key == ord("r"):
                     logger.info("User pressed 'r', resetting counter")
-                    self.rep_counter.reset()
-                    self._saved_rep_count = 0
-                    self.repo.save_session(self.rep_counter.session_id, self.user_weight_kg)
+                    self._save_events([], self.exercise.finalize())
+                    self.repo.end_session(self.exercise.session_id)
+                    self.exercise.reset()
+                    self.repo.save_session(
+                        self.exercise.session_id,
+                        self.user_weight_kg,
+                        exercise=self.exercise.name,
+                    )
 
         finally:
+            self._save_events([], self.exercise.finalize())
             cap.release()
             if self._video_writer:
                 self._video_writer.release()
                 self._video_writer = None
             cv2.destroyAllWindows()
-            self.repo.end_session(self.rep_counter.session_id)
+            self.repo.end_session(self.exercise.session_id)
             logger.info("Camera released and windows destroyed")
 
         # Return summary
-        summary = self.rep_counter.get_summary()
+        summary = self.exercise.get_summary()
         summary["elapsed_frames"] = frame_count
 
-        # Estimate calories
+        # Estimate calories using active exercise's MET value
         calories = estimate_calories(
             self.user_weight_kg,
             summary.get("total_duration_seconds", 0.0),
+            met_value=self.exercise.met_value,
         )
         summary["estimated_calories"] = calories
 
@@ -165,7 +189,7 @@ class CameraLoop:
             return
         if self._video_writer is None:
             self.record_dir.mkdir(parents=True, exist_ok=True)
-            path = self.record_dir / f"pushups-{datetime.now():%Y%m%d-%H%M%S}.mp4"
+            path = self.record_dir / f"{self.exercise.name}-{datetime.now():%Y%m%d-%H%M%S}.mp4"
             height, width = frame.shape[:2]
             fourcc = cv2.VideoWriter.fourcc(*"mp4v")
             self._video_writer = cv2.VideoWriter(
@@ -176,11 +200,12 @@ class CameraLoop:
             logger.info(f"Recording camera video to {path}")
         self._video_writer.write(frame)
 
-    def _save_new_reps(self) -> None:
-        """Persist reps completed since the last call, each exactly once."""
-        for rep_event in self.rep_counter.rep_events[self._saved_rep_count :]:
+    def _save_events(self, new_reps: list[RepEvent], new_holds: list[HoldEvent]) -> None:
+        """Persist newly emitted rep and hold events."""
+        for rep_event in new_reps:
             self.repo.save_rep(rep_event)
-            self._saved_rep_count += 1
+        for hold_event in new_holds:
+            self.repo.save_hold(hold_event)
 
     def close(self) -> None:
         """Clean up resources."""

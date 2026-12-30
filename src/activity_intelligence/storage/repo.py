@@ -5,7 +5,7 @@ Provides high-level interface to database operations.
 
 import logging
 
-from ..core.types import RepEvent
+from ..core.types import HoldEvent, RepEvent
 from .db import SessionDatabase
 
 logger = logging.getLogger(__name__)
@@ -27,6 +27,7 @@ class SessionRepository:
         session_id: str,
         user_weight_kg: float,
         notes: str = "",
+        exercise: str = "push-up",
     ) -> None:
         """Save a new session.
 
@@ -34,9 +35,10 @@ class SessionRepository:
             session_id: Unique session ID.
             user_weight_kg: User weight in kg.
             notes: Optional notes about the session.
+            exercise: Exercise CLI name (default: "push-up").
         """
-        self.db.create_session(session_id, user_weight_kg, notes)
-        logger.info(f"Saved session {session_id}")
+        self.db.create_session(session_id, user_weight_kg, notes, exercise=exercise)
+        logger.info(f"Saved session {session_id} ({exercise})")
 
     def save_rep(self, rep_event: RepEvent) -> None:
         """Save a completed rep event.
@@ -54,6 +56,48 @@ class SessionRepository:
             feedback=rep_event.feedback,
         )
         logger.debug(f"Saved rep {rep_event.rep_number} for session {rep_event.session_id}")
+
+    def save_hold(self, hold_event: HoldEvent) -> None:
+        """Save a completed timed hold event.
+
+        Args:
+            hold_event: HoldEvent instance to save.
+        """
+        self.db.save_hold_event(
+            session_id=hold_event.session_id,
+            hold_number=hold_event.hold_number,
+            started_at=hold_event.started_at,
+            duration_seconds=hold_event.duration_seconds,
+            posture_valid=hold_event.posture_valid,
+            side=hold_event.side,
+            feedback=hold_event.feedback,
+        )
+        logger.debug(f"Saved hold {hold_event.hold_number} for session {hold_event.session_id}")
+
+    def load_holds(self, session_id: str) -> list[HoldEvent]:
+        """Load all holds for a session.
+
+        Args:
+            session_id: Session ID to load.
+
+        Returns:
+            List of HoldEvent objects.
+        """
+        hold_dicts = self.db.get_hold_events(session_id)
+        hold_events = [
+            HoldEvent(
+                hold_number=hold_dict["hold_number"],
+                session_id=hold_dict["session_id"],
+                started_at=hold_dict["started_at"],
+                duration_seconds=hold_dict["duration_seconds"],
+                posture_valid=bool(hold_dict["posture_valid"]),
+                side=hold_dict["side"],
+                feedback=hold_dict["feedback"] or "Good form!",
+            )
+            for hold_dict in hold_dicts
+        ]
+        logger.debug(f"Loaded {len(hold_events)} holds for session {session_id}")
+        return hold_events
 
     def end_session(self, session_id: str) -> None:
         """Mark session as completed.
