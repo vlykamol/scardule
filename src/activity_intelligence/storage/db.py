@@ -16,7 +16,7 @@ SCHEMA_VERSION = 2
 class SessionDatabase:
     """SQLite database manager for activity sessions and rep events."""
 
-    def __init__(self, db_path: str | Path = "activity_intelligence.db", timeout: float = 1.0):
+    def __init__(self, db_path: str | Path = "activity_intelligence.db", timeout: float = 0.05):
         """Initialize database connection.
 
         Args:

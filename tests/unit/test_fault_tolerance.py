@@ -212,6 +212,7 @@ def _make_loop(**overrides) -> CameraLoop:
         "read_retry_seconds": 0.05,
         "read_retry_sleep_seconds": 0.005,
         "save_retry_interval_seconds": 0.0,
+        "exit_save_retry_seconds": 0.0,
     }
     defaults.update(overrides)
     return CameraLoop(**defaults)
@@ -351,10 +352,87 @@ def test_session_database_uses_short_default_timeout(tmp_path):
         assert db.connection is not None
     finally:
         db.close()
-    # Explicitly verify short lock timeout via init signature default
     import inspect
 
-    assert inspect.signature(SessionDatabase.__init__).parameters["timeout"].default == 1.0
+    assert inspect.signature(SessionDatabase.__init__).parameters["timeout"].default == 0.05
+
+
+def test_opencv_recorder_handles_300_identical_frames(tmp_path):
+    """A calm/still picture must not trip a false 'stopped growing' recording error."""
+    import cv2
+
+    rec = factory.OpenCVRecorder(tmp_path, "still-test", fps=30)
+    still = np.full((120, 160, 3), 128, dtype=np.uint8)
+    for _ in range(300):
+        rec.write(still)
+    rec.close()
+
+    assert rec.output_path is not None and rec.output_path.exists()
+    cap = cv2.VideoCapture(str(rec.output_path))
+    try:
+        assert cap.isOpened()
+        ok, _ = cap.read()
+        assert ok is True
+    finally:
+        cap.release()
+
+
+def test_real_sqlite_lock_does_not_freeze_loop_or_lose_reps(tmp_path):
+    """While another connection holds an EXCLUSIVE lock, reps keep counting without freezing."""
+    import sqlite3
+
+    from activity_intelligence.storage.repo import SessionRepository
+
+    db_path = tmp_path / "locked.db"
+    db = SessionDatabase(db_path, timeout=0.05)
+    store = SessionRepository(db)
+
+    # Lock the database from a second connection before reps arrive.
+    locker = sqlite3.connect(str(db_path), isolation_level=None)
+    locker.execute("BEGIN EXCLUSIVE")
+    try:
+        ex = _CountingExercise(rep_frames={3, 6, 9, 12, 15, 18})
+        loop = _make_loop(
+            frame_source=_FakeSource(total=20),
+            exercise=ex,
+            store=store,
+            save_retry_interval_seconds=1.0,
+            exit_save_retry_seconds=0.0,
+        )
+        start = time.monotonic()
+        summary = loop.run(max_frames=20)
+        elapsed = time.monotonic() - start
+        # With 50 ms timeout and stop-on-first-failure, only ~1 wait occurs (~0.05-0.2s),
+        # never freezing for seconds across all 6 waiting reps.
+        assert summary["total_reps"] == 6
+        assert summary["unsaved_reps"] == 6
+        assert elapsed < 1.0
+    finally:
+        locker.execute("ROLLBACK")
+        locker.close()
+
+    # Once unlocked, flushing saves every waiting rep exactly once and ends the session.
+    loop._flush_pending()
+    assert len(db.get_rep_events(ex.session_id)) == 6
+    assert db.get_session(ex.session_id)["ended_at"] is not None
+    loop.close()
+
+
+def test_exit_flush_retries_brief_lock_and_saves_everything():
+    store = _MemoryStore(fail_rep_calls=2)
+    ex = _CountingExercise(rep_frames={5, 10})
+    loop = _make_loop(
+        frame_source=_FakeSource(total=10),
+        exercise=ex,
+        store=store,
+        save_retry_interval_seconds=10.0,
+        exit_save_retry_seconds=2.0,
+    )
+    summary = loop.run(max_frames=10)
+    assert summary["total_reps"] == 2
+    assert summary["unsaved_reps"] == 0
+    assert [r.rep_number for r in store.reps] == [1, 2]
+    assert store.ended == [ex.session_id]
 
 
 def test_opencv_recorder_detects_low_disk_space_and_corrupt_close(monkeypatch, tmp_path):

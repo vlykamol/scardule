@@ -26,6 +26,8 @@ MAX_CONSECUTIVE_POSE_FAILURES = 10
 MAX_READ_RETRY_SECONDS = 1.5
 READ_RETRY_SLEEP_SECONDS = 0.02
 SAVE_RETRY_INTERVAL_SECONDS = 1.0
+EXIT_SAVE_RETRY_SECONDS = 3.0
+EXIT_SAVE_RETRY_SLEEP_SECONDS = 0.1
 
 
 class CameraLoop:
@@ -46,6 +48,7 @@ class CameraLoop:
         read_retry_seconds: float = MAX_READ_RETRY_SECONDS,
         read_retry_sleep_seconds: float = READ_RETRY_SLEEP_SECONDS,
         save_retry_interval_seconds: float = SAVE_RETRY_INTERVAL_SECONDS,
+        exit_save_retry_seconds: float = EXIT_SAVE_RETRY_SECONDS,
     ):
         """Initialize camera loop with its collaborating parts."""
         self.frame_source = frame_source
@@ -60,6 +63,7 @@ class CameraLoop:
         self.read_retry_seconds = read_retry_seconds
         self.read_retry_sleep_seconds = read_retry_sleep_seconds
         self.save_retry_interval_seconds = save_retry_interval_seconds
+        self.exit_save_retry_seconds = exit_save_retry_seconds
 
         self._pending_reps: list[RepEvent] = []
         self._pending_holds: list[HoldEvent] = []
@@ -271,10 +275,10 @@ class CameraLoop:
             return
         now = time.monotonic()
         if force or (now - self._last_save_attempt) >= self.save_retry_interval_seconds:
-            self._last_save_attempt = now
             self._flush_pending()
-            if not self._has_pending_saves():
-                self._last_save_attempt = 0.0
+            # Measure retry backoff from when the attempt *ended*, so a slow lock
+            # cannot keep the loop permanently stuck retrying.
+            self._last_save_attempt = time.monotonic() if self._has_pending_saves() else 0.0
 
     def _has_pending_saves(self) -> bool:
         return bool(
@@ -285,12 +289,20 @@ class CameraLoop:
         )
 
     def _flush_pending(self) -> None:
-        self._flush_session_starts()
-        self._pending_reps = self._flush_items(self._pending_reps, self.store.save_rep, "rep")
-        self._pending_holds = self._flush_items(self._pending_holds, self.store.save_hold, "hold")
+        # Stop at the first failure so a locked database adds at most one short wait per retry.
+        if not self._flush_session_starts():
+            return
+        remaining_reps, ok = self._flush_items(self._pending_reps, self.store.save_rep, "rep")
+        self._pending_reps = remaining_reps
+        if not ok:
+            return
+        remaining_holds, ok = self._flush_items(self._pending_holds, self.store.save_hold, "hold")
+        self._pending_holds = remaining_holds
+        if not ok:
+            return
         self._flush_session_ends()
 
-    def _flush_session_starts(self) -> None:
+    def _flush_session_starts(self) -> bool:
         for session_id in list(self._pending_session_starts):
             try:
                 self.store.save_session(
@@ -301,29 +313,27 @@ class CameraLoop:
                 self._pending_session_starts.discard(session_id)
             except Exception as error:
                 logger.warning("Retry saving session %s failed: %s", session_id, error)
+                return False
+        return True
 
-    def _flush_items(self, events: list, save_fn, label: str) -> list:
-        remaining = []
-        for event in events:
-            if event.session_id in self._pending_session_starts:
-                remaining.append(event)
-                continue
+    def _flush_items(self, events: list, save_fn, label: str) -> tuple[list, bool]:
+        for idx, event in enumerate(events):
             try:
                 save_fn(event)
             except Exception as error:
                 logger.warning("Could not save %s yet; will retry: %s", label, error)
-                remaining.append(event)
-        return remaining
+                return events[idx:], False
+        return [], True
 
-    def _flush_session_ends(self) -> None:
+    def _flush_session_ends(self) -> bool:
         for session_id in list(self._pending_session_ends):
-            if session_id in self._pending_session_starts:
-                continue
             try:
                 self.store.end_session(session_id)
                 self._pending_session_ends.discard(session_id)
             except Exception as error:
                 logger.warning("Could not mark session %s as ended yet: %s", session_id, error)
+                return False
+        return True
 
     def _finalize_and_flush(self) -> None:
         try:
@@ -334,7 +344,14 @@ class CameraLoop:
             logger.warning(message)
             self._warnings.append(message)
         self._end_session(self.exercise.session_id)
-        self._queue_and_flush_events([], final_holds, force=True)
+        self._pending_holds.extend(final_holds)
+        deadline = time.monotonic() + self.exit_save_retry_seconds
+        while self._has_pending_saves():
+            self._flush_pending()
+            if not self._has_pending_saves() or time.monotonic() >= deadline:
+                break
+            time.sleep(EXIT_SAVE_RETRY_SLEEP_SECONDS)
+        self._last_save_attempt = time.monotonic() if self._has_pending_saves() else 0.0
 
     def _reset_session(self) -> None:
         logger.info("User pressed 'r', resetting counter")

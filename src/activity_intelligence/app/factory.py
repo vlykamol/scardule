@@ -92,7 +92,6 @@ class OpenCVRecorder:
         self._writer: cv2.VideoWriter | None = None
         self.output_path: Path | None = None
         self._frames_written = 0
-        self._last_size = -1
 
     def write(self, frame: np.ndarray) -> None:
         if self._writer is None:
@@ -107,7 +106,6 @@ class OpenCVRecorder:
                 raise RuntimeError(f"Could not create video file {path}")
             self.output_path = path
             self._frames_written = 0
-            self._last_size = -1
             logger.info("Recording camera video to %s", path)
 
         self._writer.write(frame)
@@ -115,20 +113,11 @@ class OpenCVRecorder:
 
         if self._frames_written % self.check_interval_frames == 0:
             self._check_free_space()
-            self._check_file_growing()
 
     def _check_free_space(self) -> None:
         free = shutil.disk_usage(self.record_dir).free
         if free < self.min_free_bytes:
             raise OSError(f"Low disk space in {self.record_dir} ({free} bytes free)")
-
-    def _check_file_growing(self) -> None:
-        if self.output_path is None:
-            return
-        size = self.output_path.stat().st_size
-        if self._last_size >= 0 and size <= self._last_size:
-            raise OSError(f"Recording file {self.output_path} stopped growing (disk may be full)")
-        self._last_size = size
 
     def close(self) -> None:
         path = self.output_path
@@ -164,7 +153,7 @@ def build_camera_loop(
     overlay_renderer = OverlayRenderer(draw_skeleton=True)
     display = OpenCVDisplay()
     recorder = OpenCVRecorder(record_dir, exercise.name, fps=target_fps) if record_dir else None
-    db = SessionDatabase(db_path, timeout=1.0)
+    db = SessionDatabase(db_path, timeout=0.05)
     store = SessionRepository(db)
     return CameraLoop(
         frame_source=frame_source,
