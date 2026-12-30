@@ -5,6 +5,12 @@ import math
 import uuid
 from datetime import datetime
 
+from ..core.geometry import (
+    body_tilt_degrees,
+    clearer_side,
+    compute_body_angle,
+    compute_knee_angle,
+)
 from ..core.types import (
     ExerciseKind,
     ExerciseStatus,
@@ -14,7 +20,6 @@ from ..core.types import (
     done_right_percent,
 )
 from ..metrics.calories import PLANK_MET
-from ..pose.angles import _clearer_side, body_tilt_degrees, compute_body_angle, compute_knee_angle
 from .base import Exercise
 from .hold_timer import HoldState, HoldTimer
 
@@ -117,7 +122,7 @@ class PlankExercise(Exercise):
         if pose_result.confidence < PLANK_MIN_CONFIDENCE or not pose_result.landmarks:
             return False, MSG_LOW_CONFIDENCE
 
-        side = _clearer_side(pose_result.landmarks, ("shoulder", "hip", "ankle"))
+        side = clearer_side(pose_result.landmarks, ("shoulder", "hip", "ankle"))
         image_joints = _clear_image_joints(pose_result.landmarks, side)
         if image_joints is None:
             return False, MSG_LOW_CONFIDENCE

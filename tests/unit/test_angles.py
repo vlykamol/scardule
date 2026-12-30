@@ -2,14 +2,14 @@
 
 import math
 
-from activity_intelligence.core.types import Landmark
-from activity_intelligence.pose.angles import (
+from activity_intelligence.core.geometry import (
     compute_joint_angle,
     compute_left_elbow_angle,
     compute_left_hip_angle,
     compute_right_elbow_angle,
     compute_right_hip_angle,
 )
+from activity_intelligence.core.types import Landmark
 
 
 class TestComputeJointAngle:
