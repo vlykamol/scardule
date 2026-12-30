@@ -1,5 +1,7 @@
 # 📋 Versioning & Documentation Strategy
 
+> **This is a proposal, not a description of the repository.** Many files it lists do not exist, and the figures in its templates are examples, not results. For documents that exist, see [INDEX.md](INDEX.md); for real results, see [PROJECT_STATUS.md](PROJECT_STATUS.md).
+
 **Last Updated**: February 24, 2026  
 **Maintainer**: Development Team  
 **Audience**: All Team Members, Product Managers, New Developers
@@ -563,7 +565,7 @@ A: Monthly snapshot, updated by Product Manager or Tech Lead.
 
 - [docs/INDEX.md](INDEX.md) - Central documentation hub
 - [docs/PROJECT_STATUS.md](PROJECT_STATUS.md) - Current project state
-- [docs/TEAM_ONBOARDING.md](TEAM_ONBOARDING.md) - New developer guide
+- docs/TEAM_ONBOARDING.md (not written yet) - New developer guide
 - [docs/decisions/adr-0001-tech-stack.md](decisions/adr-0001-tech-stack.md) - Tech decisions
 - [../README.md](../README.md) - Quick start guide
 
