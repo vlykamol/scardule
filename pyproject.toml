@@ -11,11 +11,11 @@ license = { text = "MIT" }
 authors = [
     { name = "Activity Intelligence Team", email = "team@activityintelligence.dev" }
 ]
-requires-python = ">=3.10"
+requires-python = ">=3.10,<3.13"  # mediapipe 0.10.21 has no wheels for 3.13+
 
 dependencies = [
     "opencv-python>=4.8.0",
-    "mediapipe==0.10.14",
+    "mediapipe==0.10.21",  # 0.10.30+ removed the mp.solutions API used here
     "numpy>=1.24.0",
 ]
 
@@ -38,9 +38,8 @@ Issues = "https://github.com/yourusername/activity-intelligence/issues"
 [project.scripts]
 activity-intelligence = "activity_intelligence.app.cli:main"
 
-[tool.setuptools]
-packages = ["activity_intelligence"]
-package-dir = { "" = "src" }
+[tool.setuptools.packages.find]
+where = ["src"]
 
 [tool.setuptools.package-data]
 activity_intelligence = ["py.typed"]
