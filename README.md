@@ -2,7 +2,7 @@
 
 **Camera-based push-up tracking using pose estimation**
 
-A production-grade MVP for real-time push-up repetition counting and form correction using MediaPipe pose estimation.
+An early-stage app that counts push-ups from a webcam using MediaPipe pose estimation. It works on the recordings tested so far, but testing is limited: see [Project Status](docs/PROJECT_STATUS.md).
 
 > 📚 **Documentation Hub**: Start at [`docs/INDEX.md`](docs/INDEX.md) for complete documentation and guides  
 > 📊 **Project Status**: See [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md) for current status and roadmap  
@@ -11,20 +11,23 @@ A production-grade MVP for real-time push-up repetition counting and form correc
 ## Features
 
 - 📹 **Real-time Pose Estimation**: Uses MediaPipe for efficient body pose detection
-- 🔄 **Intelligent Rep Counting**: Finite State Machine for accurate rep detection based on elbow angle
-- 💪 **Posture Validation**: Checks for common form errors (sagging hips, bent back)
+- 🔄 **Rep Counting**: Counts a rep only after every state of the exercise was passed in order
+- 🧩 **Exercises as Files**: Push-ups and squats are described in `.yaml` files, and you can [add your own](docs/creating-exercises.md)
+- ⏱️ **Plank**: Times how long you hold it
+- 💪 **Done Right Score**: Shows the share of attempts done right, and why the others were missed
 - 📊 **Calorie Estimation**: MET-based energy expenditure calculation
 - 💾 **Session Persistence**: SQLite database for storing sessions and rep events
 - 🎨 **Real-time Overlay**: OpenCV-based visualization with rep count, feedback, and skeleton
-- ⚡ **Production-Ready**: Type-safe, tested, linted, well-documented
+- 🎥 **Session Recording**: Optional local video (`--record`) for replaying and debugging a session
 
 ## Architecture
 
 ```
 src/activity_intelligence/
-├── core/              # Shared types (Landmark, PoseResult, RepEvent, TrackingState)
+├── core/              # Shared types (Landmark, PoseResult, RepEvent)
 ├── pose/              # Pose estimation (MediaPipe interface + implementation)
-├── tracking/          # Rep counting (FSM, posture checks, orchestration)
+├── tracking/          # Rep counting (exercise files, measurements, state machine)
+├── exercises/         # Exercises, and the .yaml files that describe them
 ├── metrics/           # Energy expenditure (MET-based calorie estimation)
 ├── storage/           # Persistence (SQLite DB + repository pattern)
 ├── app/               # Application wiring (CLI, camera loop)
@@ -39,10 +42,10 @@ See [docs/architecture.md](docs/architecture.md) for detailed data flow.
 
 ```bash
 # Clone repository
-git clone https://github.com/yourusername/activity-intelligence.git
-cd activity-intelligence
+git clone https://github.com/vlykamol/scardule.git
+cd scardule
 
-# Create virtual environment (recommended)
+# Create virtual environment (Python 3.10, 3.11 or 3.12)
 python -m venv venv
 
 # Activate venv
@@ -52,8 +55,12 @@ venv\Scripts\activate
 source venv/bin/activate
 
 # Install project with dev dependencies
-make install
+pip install -e ".[dev]"
 ```
+
+Python 3.13 and newer are not supported, because the pinned MediaPipe version has no builds for them.
+
+`make install` also runs `pre-commit install`, so it fails unless you have installed `pre-commit` yourself.
 
 ### Quick Run (Windows)
 
@@ -79,6 +86,12 @@ pytest tests/ -v
 # Basic usage (default: camera 0, weight 70kg)
 python -m activity_intelligence.app.cli --camera
 
+# Another exercise: push-up (default), squat or plank
+python -m activity_intelligence.app.cli --camera --exercise squat
+
+# Your own exercise files
+python -m activity_intelligence.app.cli --camera --exercise-dir my-exercises --exercise curl
+
 # With custom weight
 python -m activity_intelligence.app.cli --camera --weight 75.5
 
@@ -90,13 +103,28 @@ python -m activity_intelligence.app.cli --camera --verbose
 
 # Limit to N frames (for testing)
 python -m activity_intelligence.app.cli --camera --max-frames 300
+
+# Keep sessions outside the repository
+python -m activity_intelligence.app.cli --camera --db ~/pushups.db
+
+# Also save the raw camera video (no audio) to a folder
+python -m activity_intelligence.app.cli --camera --db ~/pushups.db --record ~/pushup-recordings
 ```
+
+After installing, `activity-intelligence` works in place of `python -m activity_intelligence.app.cli`.
+
+Use `--db`: the default, `activity_intelligence.db`, is a file tracked by Git in this repository. Keep recordings out of the repository too.
+
+**Camera position:** 2–3 metres away, from the side or a slight diagonal, with your head to your ankles in frame.
+
+**macOS:** the first run asks for camera access and then exits. Allow it, then run the command again.
 
 ### Controls
 
 - **`q`**: Quit application
 - **`r`**: Reset rep counter and start new session
-- **`ESC`**: Close window
+
+Click the video window first, so that it receives the key press.
 
 ### Example Output
 
@@ -106,10 +134,10 @@ SESSION SUMMARY
 ============================================================
 Session ID:              a1b2c3d4-e5f6-7890-abcd-ef1234567890
 Total Reps:             15
-Valid Reps:             14
+Valid Reps:             15
 Total Duration:         45.32 seconds
 Average Rep Duration:   3.02 seconds
-Estimated Calories:     4.73 kcal
+Estimated Calories:     7.05 kcal
 ============================================================
 ```
 
@@ -147,25 +175,16 @@ pytest tests/unit/test_angles.py -v
 ### Project Structure
 
 - **src/**: Main source code (src-layout pattern)
-- **tests/**: Unit and integration tests
+- **tests/**: Unit tests, including the camera loop with a fake camera
 - **docs/**: Architecture documentation and ADRs
 - **pyproject.toml**: Build, dependencies, and tool config
 - **.pre-commit-config.yaml**: Pre-commit hooks
 
 ## Configuration
 
-Copy `.env.example` to `.env` and adjust settings:
+Use the command-line options; run with `--help` to list them.
 
-```bash
-cp .env.example .env
-```
-
-Key settings:
-- `CAMERA_INDEX`: Camera device to use (0 = default)
-- `USER_WEIGHT_KG`: User body weight for calorie estimation
-- `DB_PATH`: SQLite database location
-- `POSE_MODEL_COMPLEXITY`: 0 (lite), 1 (balanced), 2 (accurate)
-- `LOG_LEVEL`: DEBUG, INFO, WARNING, ERROR
+`.env.example` describes planned settings. The app does not read `.env` files yet, so changing one has no effect.
 
 ## Technology Stack
 
@@ -184,25 +203,31 @@ See [docs/decisions/adr-0001-tech-stack.md](docs/decisions/adr-0001-tech-stack.m
 ### `core/types.py`
 Core data classes:
 - `Landmark`: 3D joint position with confidence
-- `PoseResult`: Complete pose estimation for a frame
+- `PoseResult`: Pose for a frame: image landmarks for drawing, world landmarks for measuring angles
 - `RepEvent`: Completed rep with metadata
-- `TrackingState`: FSM states for rep counting
 
 ### `pose/`
 Pose estimation abstraction:
 - `PoseEstimator`: Abstract interface
 - `MediaPipePoseEstimator`: Concrete implementation
-- `angles.py`: Pure angle computation functions
+- `angles.py`: Pure angle computation functions, using the more visible side of the body
 
 ### `tracking/`
 Rep counting orchestration:
-- `fsm.py`: Finite State Machine (states: IDLE, LOWERING, BOTTOM, RISING, TOP, POSTURE_ERROR)
-- `posture.py`: Posture validation (hip angle checks, etc.)
-- `rep_counter.py`: High-level orchestrator combining FSM + posture
+- `definition.py`: Loads and checks exercise files
+- `measurements.py`: Angles, slopes, distances and coordinates from a pose
+- `state_machine.py`: Follows a person through the states and counts reps
+
+### `exercises/`
+Selectable exercises:
+- `definitions/`: One `.yaml` file per rep-based exercise
+- `state_exercise.py`: Runs any of those files
+- `plank.py`, `hold_timer.py`: Timed holds
+- `registry.py`: Finds an exercise by name
 
 ### `metrics/`
 Energy expenditure:
-- `calories.py`: MET-based calorie estimation (8 MET for push-ups)
+- `calories.py`: MET-based calorie estimation (8 METs for push-ups)
 
 ### `storage/`
 Persistence:
@@ -218,30 +243,15 @@ Application wiring:
 Visualization (no business logic):
 - `overlay.py`: OpenCV frame rendering
 
-## Finite State Machine (FSM)
+## Exercises and States
 
-Push-up rep counting uses a state machine with transitions based on elbow angle:
+Each rep-based exercise is a `.yaml` file that lists its states: what the pose must look like, how long it must last, and which state comes before and after. A rep counts only after every state was passed in order, with good form. Push-ups:
 
 ```
-         IDLE
-          ↓ (elbow > 60°)
-      LOWERING
-          ↓ (elbow > 100°)
-       BOTTOM
-          ↓ (elbow < 60°)
-       RISING
-          ↓ (elbow < 30°)
-        TOP
-          ↓ (elbow > 60°)
-      LOWERING (next rep)
-
-+ POSTURE_ERROR state (any state → posture invalid)
+top → lowering → bottom → rising → top (rep counted)
 ```
 
-Thresholds (configurable in `tracking/fsm.py`):
-- `ELBOW_TOP_THRESHOLD = 30°`: Arms nearly straight
-- `ELBOW_TRANSITION_THRESHOLD = 60°`: State change trigger
-- `ELBOW_BOTTOM_THRESHOLD = 100°`: Elbows bent significantly
+To create an exercise or change a built-in one, see [Creating an exercise](docs/creating-exercises.md).
 
 ## Calorie Estimation
 
@@ -250,10 +260,11 @@ Uses standard MET (Metabolic Equivalent) formula:
 $$\text{Calories (kcal)} = \text{METs} \times \text{Weight (kg)} \times \text{Duration (hours)}$$
 
 **Assumptions:**
-- Push-ups: **8 METs** (moderate intensity)
+- Push-ups: **8 METs** (vigorous intensity)
+- Duration is the sum of the counted reps, not the whole session
 - Formula applies to male/female equally (conservative estimate)
 - Actual burn varies by: age, fitness level, effort intensity, ambient conditions
-- For MVP: reasonable approximation for feedback; not medical grade
+- A rough approximation that has not been validated; not medical grade
 
 **Example:** 70 kg user, 50 reps × 3 sec = 150 sec:
 - Duration: 150 / 3600 = 0.0417 hours
@@ -286,12 +297,17 @@ def test_compute_left_elbow_angle():
 ## CI/CD
 
 GitHub Actions workflow:
-- Runs on every push and PR
-- Linting (ruff), type checking (mypy), tests, security audit
+- Runs on pushes and pull requests to `main` and `develop`
+- Linting and formatting (ruff), type checking (mypy), tests, security audit, build
+- The audit step checks its own tools only, not this app's dependencies
 - See `.github/workflows/ci.yml`
 
 ## Future Enhancements
 
+More exercises come first:
+- [Selectable exercise modes](https://github.com/vlykamol/scardule/issues/2), then [pull-ups](https://github.com/vlykamol/scardule/issues/3), [plank](https://github.com/vlykamol/scardule/issues/4), [side plank](https://github.com/vlykamol/scardule/issues/5) and [crunches](https://github.com/vlykamol/scardule/issues/6)
+
+Ideas, not scheduled:
 - **MoveNet Integration**: Alternative pose estimation (faster, lighter)
 - **Form Analytics**: Detailed form breakdown by rep phase
 - **Progress Tracking**: Historical data visualization
@@ -310,19 +326,17 @@ python -m activity_intelligence.app.cli --camera --camera-index 1
 
 ### Low pose confidence
 - Ensure good lighting
-- Move closer to camera
-- Reduce `POSE_MODEL_COMPLEXITY` to 0 for faster, lighter detection
+- Keep your whole body in frame; hidden knees or ankles lower the score
 - Check camera resolution (1280x720+ recommended)
 
 ### High CPU usage
-- Reduce frame resolution
-- Use `POSE_MODEL_COMPLEXITY=0` (lite model)
-- Reduce target FPS
+- There is no command-line option for this yet. Lower `model_complexity` to 0 where `app/camera_loop.py` creates the pose estimator
+- `--fps` does not help: it only sets the playback speed of recorded videos
 
 ### Miscounting reps
-- Check posture feedback (may be flagging invalid form)
-- Verify elbow angle thresholds match your arm length
-- Check logs: `--verbose` flag for debugging
+- Check the log for "Rep missed", which gives the reason
+- Bend your elbows below 110° and straighten your arms fully at the top
+- Record the session with `--record`, compare the video with the count, and adjust the limits as described in [Creating an exercise](docs/creating-exercises.md#choosing-the-limits)
 
 ## License
 
@@ -333,14 +347,14 @@ MIT License - see [LICENSE](LICENSE) file.
 Contributions welcome! Please:
 1. Fork repository
 2. Create feature branch: `git checkout -b feature/amazing-feature`
-3. Make changes (ensure `make lint && make typecheck && make test` pass)
+3. Make changes, run `make format`, and ensure `make lint && make typecheck && make test` pass
 4. Commit: `git commit -m 'Add amazing feature'`
 5. Push: `git push origin feature/amazing-feature`
 6. Open Pull Request
 
 ## Contact
 
-Questions or ideas? Open an [Issue](https://github.com/yourusername/activity-intelligence/issues).
+Questions or ideas? Open an [Issue](https://github.com/vlykamol/scardule/issues).
 
 ---
 

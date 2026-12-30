@@ -1,7 +1,7 @@
-"""Tests for rep counting from landmarks through to the database."""
+"""Tests for counting push-ups from landmarks through to the database."""
 
 import math
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import cv2
 import numpy as np
@@ -9,67 +9,172 @@ import pytest
 
 from activity_intelligence.app import camera_loop as camera_loop_module
 from activity_intelligence.core.types import Landmark, PoseResult
-from activity_intelligence.tracking.rep_counter import RepCounter
+from activity_intelligence.exercises import create_exercise
+
+FRAME = timedelta(seconds=1 / 20)
 
 
-def make_pose(elbow_angle: float, hidden_left_arm: bool = False) -> PoseResult:
-    """Build a straight-bodied pose whose elbows are bent to the given angle.
-
-    With hidden_left_arm, the left arm has low visibility and is misread as straight.
-    """
+def push_up_pose(
+    elbow_angle,
+    timestamp,
+    *,
+    lying=False,
+    standing=False,
+    hips_bent=False,
+    shoulder_drops=True,
+    hidden_left_arm=False,
+    confidence=0.9,
+):
+    """A 16:9 side view. The shoulders come down as the elbows bend, unless told not to."""
+    bend = (170 - elbow_angle) / 90 if shoulder_drops else 0.0
     theta = math.radians(elbow_angle)
+    shoulder_y = 0.75 if lying else 0.45 + 0.30 * bend
     points = {
-        "shoulder": (0.3, 0.3),
-        "elbow": (0.3, 0.5),
-        "wrist": (0.3 + 0.2 * math.sin(theta), 0.5 - 0.2 * math.cos(theta)),
-        "hip": (0.6, 0.3),
-        "knee": (0.8, 0.3),
+        "shoulder": (0.30, shoulder_y),
+        "elbow": (0.20, shoulder_y + 0.02) if lying else (0.30, shoulder_y + 0.15),
+        "wrist": (0.10, shoulder_y + 0.05) if lying else (0.30, 0.80),
+        "hip": (0.48, (shoulder_y + 0.80) / 2),
+        "knee": (0.60, 0.75),
+        "ankle": (0.75, 0.80),
     }
-    landmarks = {
-        f"{side}_{name}": Landmark(x=x, y=y, z=0.0, confidence=1.0)
-        for side in ("left", "right")
-        for name, (x, y) in points.items()
+    if standing:
+        points = {
+            "shoulder": (0.5, 0.2),
+            "elbow": (0.5, 0.35),
+            "wrist": (0.5, 0.5 if elbow_angle > 120 else 0.25),
+            "hip": (0.5, 0.5),
+            "knee": (0.5, 0.7),
+            "ankle": (0.5, 0.9),
+        }
+    world = {
+        "shoulder": (0.0, 0.0),
+        "elbow": (0.0, 0.3),
+        "wrist": (0.3 * math.sin(theta), 0.3 - 0.3 * math.cos(theta)),
+        "hip": (0.6, 0.0),
+        "knee": (0.6, 0.4) if hips_bent else (1.0, 0.0),
+        "ankle": (1.4, 0.0),
     }
-    if hidden_left_arm:
-        landmarks["left_wrist"] = Landmark(x=0.3, y=0.7, z=0.0, confidence=0.1)
-    return PoseResult(
-        frame_id=1,
-        timestamp=datetime.now(),
-        landmarks=landmarks,
-        confidence=1.0,
-        world_landmarks=landmarks,
+    image, meters = (
+        {
+            f"{side}_{name}": Landmark(x=x, y=y, z=0.0, confidence=confidence)
+            for side in ("left", "right")
+            for name, (x, y) in positions.items()
+        }
+        for positions in (points, world)
     )
+    if hidden_left_arm:
+        # Low visibility, and misread as straight
+        image["left_wrist"].confidence = meters["left_wrist"].confidence = 0.1
+        meters["left_wrist"].x, meters["left_wrist"].y = 0.0, 0.6
+    return PoseResult(1, timestamp, image, confidence, meters, aspect_ratio=16 / 9)
 
 
-def push_up_angles(deepest: int, reps: int) -> list[int]:
+def push_up_angles(deepest, reps=1):
     """Elbow angles for push-ups from straight arms (170) down to `deepest` and back."""
-    one_rep = list(range(170, deepest, -5)) + list(range(deepest, 171, 5))
-    return one_rep * reps
+    return [*range(170, deepest, -5), *range(deepest, 171, 5)] * reps
 
 
-@pytest.mark.parametrize(("deepest", "expected"), [(70, 10), (90, 10), (105, 10), (125, 0)])
+class PushUps:
+    """Feeds poses to the push-up exercise at 20 frames per second."""
+
+    def __init__(self):
+        self.exercise = create_exercise("push-up")
+        self.now = datetime(2026, 1, 1)
+
+    def move(self, angles, **pose):
+        for angle in angles:
+            status = self.exercise.process_frame(push_up_pose(angle, self.now, **pose))
+            self.now += FRAME
+        return status
+
+    def do(self, deepest, **pose):
+        return self.move(push_up_angles(deepest), **pose)
+
+    @property
+    def summary(self):
+        return self.exercise.get_summary()
+
+
+@pytest.mark.parametrize(("deepest", "expected"), [(70, 10), (90, 10), (100, 10), (125, 0)])
 def test_counts_realistic_push_ups(deepest, expected):
     """Full push-ups count; shallow dips do not."""
-    counter = RepCounter()
-    for angle in push_up_angles(deepest, reps=10):
-        counter.process_frame(make_pose(angle))
+    push_ups = PushUps()
+    for _ in range(10):
+        push_ups.do(deepest)
 
-    assert counter.rep_count == expected
-    assert all(e.max_depth == pytest.approx(deepest) for e in counter.rep_events)
+    reps = push_ups.exercise.rep_events
+    assert len(reps) == expected
+    assert all(rep.max_depth == pytest.approx(deepest) for rep in reps)
+
+
+@pytest.mark.parametrize("where", ["lying", "standing"])
+def test_moving_the_arms_without_a_push_up_is_not_a_rep(where):
+    push_ups = PushUps()
+    push_ups.move([170, 170])
+    for _ in range(3):
+        push_ups.do(70, **{where: True})
+
+    assert push_ups.summary["total_reps"] == 0
+
+
+def test_hand_release_push_up_counts_once():
+    """Down, arms out and back in on the floor, then up."""
+    push_ups = PushUps()
+    down, up = range(170, 80, -5), range(80, 171, 5)
+    for _ in range(3):
+        push_ups.move(down)
+        push_ups.move([*up, *down], lying=True)
+        push_ups.move(up)
+
+    assert push_ups.summary["total_reps"] == 3
 
 
 def test_counts_from_visible_arm_when_other_is_hidden():
     """A misread far arm (diagonal or side view) must not stop reps counting."""
-    counter = RepCounter()
-    for angle in push_up_angles(70, reps=6):
-        counter.process_frame(make_pose(angle, hidden_left_arm=True))
+    push_ups = PushUps()
+    for _ in range(6):
+        push_ups.do(70, hidden_left_arm=True)
 
-    assert counter.rep_count == 6
+    assert push_ups.summary["total_reps"] == 6
+
+
+def squat_pose(knee_angle, timestamp, back_tilt):
+    """A side view of someone bending their knees, with their back at the given slope."""
+    bend = math.radians(180 - knee_angle) / 2
+    ankle = (0.5, 0.9)
+    knee = (0.5 + 0.2 * math.sin(bend), 0.9 - 0.2 * math.cos(bend))
+    hip = (knee[0] - 0.2 * math.sin(bend), knee[1] - 0.2 * math.cos(bend))
+    lean = math.radians(back_tilt)
+    shoulder = (hip[0] + 0.3 * math.cos(lean), hip[1] - 0.3 * math.sin(lean))
+    points = {"shoulder": shoulder, "hip": hip, "knee": knee, "ankle": ankle}
+    landmarks = {f"left_{name}": Landmark(x, y, 0.0, 0.9) for name, (x, y) in points.items()}
+    return PoseResult(1, timestamp, landmarks, 0.9, landmarks)
+
+
+@pytest.mark.parametrize(
+    ("deepest", "lowest_back", "reps", "missed"),
+    [
+        pytest.param(80, 70, 3, {}, id="squat"),
+        pytest.param(115, 75, 0, {"go lower": 3}, id="too shallow"),
+        pytest.param(80, 35, 0, {}, id="bending over to pick something up"),
+        pytest.param(145, 80, 0, {}, id="walking"),
+    ],
+)
+def test_squats(deepest, lowest_back, reps, missed):
+    exercise = create_exercise("squat")
+    now = datetime(2026, 1, 1)
+    for angle in [*range(170, deepest, -5), *range(deepest, 171, 5)] * 3:
+        done = (170 - angle) / (170 - deepest)
+        exercise.process_frame(squat_pose(angle, now, 85 - done * (85 - lowest_back)))
+        now += FRAME
+    summary = exercise.get_summary()
+    assert (summary["total_reps"], summary["missed"]) == (reps, missed)
 
 
 def test_camera_loop_saves_each_rep_once(monkeypatch, tmp_path):
     """Reps are stored once each after a mid-run reset, and every frame is recorded."""
     frames_per_set = len(push_up_angles(90, reps=3))
+    times = iter(datetime(2026, 1, 1) + i * FRAME for i in range(1000))
     angles = iter(push_up_angles(90, reps=6))
 
     class FakeEstimator:
@@ -77,7 +182,7 @@ def test_camera_loop_saves_each_rep_once(monkeypatch, tmp_path):
             pass
 
         def estimate(self, frame):
-            return make_pose(next(angles))
+            return push_up_pose(next(angles), next(times))
 
     class FakeCapture:
         def __init__(self, index):
@@ -106,10 +211,10 @@ def test_camera_loop_saves_each_rep_once(monkeypatch, tmp_path):
     loop = camera_loop_module.CameraLoop(
         db_path=str(tmp_path / "test.db"), record_dir=str(tmp_path)
     )
-    first_session = loop.rep_counter.session_id
+    first_session = loop.exercise.session_id
     try:
         summary = loop.run(max_frames=2 * frames_per_set)
-        second_session = loop.rep_counter.session_id
+        second_session = loop.exercise.session_id
 
         assert summary["total_reps"] == 3
         assert second_session != first_session

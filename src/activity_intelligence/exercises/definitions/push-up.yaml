@@ -1,0 +1,61 @@
+# Push-up. The file format is explained in docs/creating-exercises.md.
+name: push-up
+display_name: Push-up
+met: 8.0
+
+measurements:
+  elbow: {angle: [shoulder, elbow, wrist]}
+  hip: {angle: [shoulder, hip, knee]}
+  body_tilt: {tilt: [shoulder, ankle]}
+  # 1 = arm pointing straight down, 0 = level
+  arm_drop: {drop: [shoulder, wrist], relative_to: [shoulder, elbow, wrist]}
+  # How far the feet are below the hands, compared with the length of the body
+  feet_below_hands: {drop: [wrist, ankle], relative_to: [shoulder, hip, knee, ankle]}
+
+depth: elbow
+
+start: top
+states:
+  top:
+    # Straight arms are not enough: lying with the arms stretched out has them too.
+    # On video, arm_drop was 0.87-1.00 at the top of real push-ups and 0.06-0.41 lying down.
+    # feet_below_hands was 0.10 or less in every real push-up, and 0.37 or more standing.
+    pose:
+      elbow: {min: 150}
+      arm_drop: {min: 0.65}
+      feet_below_hands: {max: 0.25}
+    previous: rising
+    next: lowering
+  lowering:
+    pose:
+      elbow: {max: 135}
+    previous: top
+    next: bottom
+  bottom:
+    pose:
+      elbow: {max: 110}  # Full push-ups on video reached 55-100, for at least 0.43s
+    min_seconds: 0.2
+    previous: lowering
+    next: rising
+    missed: go lower
+  rising:
+    pose:
+      elbow: {min: 120}
+      arm_drop: {min: 0.5}  # Arms stretched out on the floor are still the bottom
+    previous: bottom
+    next: top
+
+form:
+  - pose:
+      hip: {min: 140}
+    message: keep your body straight
+    grace_seconds: 0.3
+
+# A failed rep is reported as missed only if it looked like a push-up. Getting into and out
+# of position also bends the arms.
+attempt:
+  during:
+    elbow: {max: 130}
+    body_tilt: {max_change: -4}  # The shoulders came down
+  always:
+    body_tilt: {max: 30}

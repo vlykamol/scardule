@@ -7,16 +7,12 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 
-
-class TrackingState(Enum):
-    """Finite State Machine states for push-up rep counting."""
-
-    IDLE = "idle"  # Waiting for rep to start (arms down, body relaxed)
-    LOWERING = "lowering"  # User is lowering body (elbow bending)
-    BOTTOM = "bottom"  # User reached bottom position (elbows ~90 degrees)
-    RISING = "rising"  # User is rising back up (elbow extending)
-    TOP = "top"  # User reached top position (arms nearly straight)
-    POSTURE_ERROR = "posture_error"  # Invalid posture detected
+# Joints every pose estimator must provide, each with a left_ and right_ version
+JOINT_NAMES = frozenset(
+    f"{side}_{joint}"
+    for side in ("left", "right")
+    for joint in ("shoulder", "elbow", "wrist", "hip", "knee", "ankle")
+)
 
 
 class ExerciseKind(Enum):
@@ -79,6 +75,15 @@ class PoseResult:
         """Validate pose result."""
         if not (0.0 <= self.confidence <= 1.0):
             raise ValueError(f"confidence must be in [0, 1], got {self.confidence}")
+
+
+def done_right_percent(good: float, missed: float) -> int | None:
+    """Share of an exercise done right, or None if there was nothing to judge.
+
+    Rounded down, so 100 always means nothing was missed.
+    """
+    total = good + missed
+    return int(100 * good / total) if total > 0 else None
 
 
 @dataclass

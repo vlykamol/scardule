@@ -13,7 +13,7 @@ Activity Intelligence is a real-time push-up tracking system with modular separa
          ▼                    ▼                    ▼
     ┌─────────┐          ┌──────────┐        ┌─────────┐
     │   Pose  │          │ Tracking │        │   UI    │
-    │Estimation           │  (FSM +  │        │Overlay  │
+    │Estimation           │ (States +│        │Overlay  │
     │ (pose/) │          │ Posture) │        │ (ui/)   │
     └─────────┘          └──────────┘        └─────────┘
          │                    │
@@ -40,8 +40,8 @@ Video Frame
     ↓
 [PoseEstimator] → PoseResult (landmarks + confidence)
     ↓
-[RepCounter] → (elbow angle + posture validation)
-    ├→ FSM state transition
+[Exercise] → (measurements compared with the exercise file)
+    ├→ State change
     ├→ Rep event (if complete)
     └→ Storage persistence
     ↓
@@ -60,7 +60,7 @@ Display
 
 2. For each frame:
    └→ Pose estimation
-   └→ Rep counting & FSM update
+   └→ Exercise update
    └→ If rep complete: RepEvent created
    └→ SessionRepository.save_rep(rep_event)
 
@@ -74,9 +74,9 @@ Display
 ### `core/types.py`
 **Responsibility**: Define core data structures
 - `Landmark`: 3D body joint (x, y, z, confidence)
-- `PoseResult`: Complete pose estimation
+- `PoseResult`: Pose for one frame, with image landmarks (for drawing) and world landmarks (for angles)
 - `RepEvent`: Completed repetition metadata
-- `TrackingState`: FSM state enum
+- `JOINT_NAMES`: Joints every pose estimator must provide
 
 **Dependencies**: None (pure data classes)
 
@@ -89,36 +89,42 @@ Display
 **Key Functions**:
 - `estimate(frame) → PoseResult`
 - `compute_joint_angle(a, b, c) → float` (angle in degrees)
-- Helper functions for specific joints (elbow, hip, etc.)
+- `compute_elbow_angle(landmarks)` and `compute_hip_angle(landmarks)`: use the more visible side of the body
 
 **Assumptions**:
 - Input: BGR frames from OpenCV
-- Output: Normalized landmarks [0.0, 1.0] with confidence [0.0, 1.0]
+- Output: image landmarks, normalized to the frame (values can fall slightly outside 0–1), and world landmarks in metres, centred on the hips
+- Measure joint angles from world landmarks only. The x, y and z of image landmarks have different scales, so angles from them are wrong
+- Slopes and distances come from image landmarks. Multiply x by the aspect ratio first, because x and y are fractions of different lengths
+- Do not average left and right: from the side or a diagonal, the far limbs are guesses
 - MediaPipe handles internal coordinates and transformations
 
 ### `tracking/` - Rep Counting & Form Validation
-**Responsibility**: Count reps and validate posture
+**Responsibility**: Count reps and check form, for any exercise described by a file
 
 **Components**:
-1. **fsm.py** - Finite State Machine
-   - States: IDLE, LOWERING, BOTTOM, RISING, TOP, POSTURE_ERROR
-   - Transitions based on elbow angle thresholds
-   - Maintains rep count and metadata
+1. **definition.py** - `load_definition(path) → ExerciseDefinition`
+   - Reads a `.yaml` exercise file and checks all of it, so mistakes are reported at startup
+   - The definition cannot be changed afterwards
 
-2. **posture.py** - Posture Validation
-   - Checks hip angle (sagging detection)
-   - Returns boolean + feedback string
-   - Pure logic, testable
+2. **measurements.py** - `Measurement.measure(pose) → float | None`
+   - Angles, slopes, distances and coordinates
 
-3. **rep_counter.py** - Orchestrator
-   - Combines FSM + posture checking
-   - Produces `RepEvent` on completion
-   - Maintains session state
+3. **state_machine.py** - `RepStateMachine.update(pose) → RepResult | None`
+   - Moves through the states in order, at most one per frame
+   - Tracks time in each state, bad form and lost tracking, using pose timestamps
+   - Returns a result when a rep or a failed rep ends
 
-**Key Methods**:
-- `FSM.update(elbow_angle, posture_valid) → (state, reps_this_frame)`
-- `PostureChecker.check(pose_result) → (valid, feedback)`
-- `RepCounter.process_frame(pose_result) → (rep_count, feedback, state)`
+The state machine knows nothing about specific exercises.
+
+### `exercises/` - Selectable Exercises
+**Responsibility**: Turn poses into the counts, tips and summaries the app shows
+
+- `base.py`: `Exercise`, the interface the camera loop uses
+- `state_exercise.py`: `StateExercise`, which runs any exercise file
+- `definitions/`: The built-in exercise files
+- `plank.py`, `hold_timer.py`: Timed holds
+- `registry.py`: Finds exercises by name, and loads folders of exercise files
 
 ### `metrics/` - Energy Expenditure
 **Responsibility**: Calculate calorie burn
@@ -129,7 +135,7 @@ Display
 **Formula**: `Calories = METs × Weight (kg) × Duration (hours)`
 
 **Assumptions**:
-- Push-ups: 8 METs (moderate intensity)
+- Push-ups: 8 METs (vigorous intensity)
 - Formula is population-average approximation
 - Actual burn varies by individual factors (age, fitness, effort)
 
@@ -156,7 +162,8 @@ sessions:
 rep_events:
   - id (INTEGER PRIMARY KEY)
   - session_id, rep_number, timestamp
-  - duration_seconds, max_depth
+  - duration_seconds
+  - max_depth (smallest elbow angle in the rep, so lower means deeper)
   - posture_valid (INTEGER 0/1)
   - feedback (TEXT)
   - FOREIGN KEY (session_id) → sessions
@@ -223,7 +230,7 @@ Print summary + cleanup
 
 ### Testability
 - Pure functions (angle computation, calorie estimation)
-- Mocked dependencies (test FSM without camera)
+- Mocked dependencies (test state machine without camera)
 - No global state or singletons
 - Type annotations for clarity
 
@@ -235,38 +242,37 @@ Print summary + cleanup
 
 ### Extensibility
 - PoseEstimator interface for alternative models (MoveNet, etc.)
-- PostureChecker easily extended with new checks
-- FSM state/threshold configuration
+- New rep-based exercises and form rules are files, not code: see [Creating an exercise](creating-exercises.md)
 - UI renderer swappable
 
 ## Error Handling & Robustness
 
 ### Pose Estimation
-- Missing landmarks handled gracefully (0.0 angle fallback)
-- Low confidence detected and logged
+- A measurement whose joints are missing is unknown: it matches no state and breaks no form rule
+- Frames with low confidence are skipped. A rep is dropped after 1 second without a clear pose
 - No crash on pose detection failure
 
-### FSM
-- Posture errors move to POSTURE_ERROR state
-- Recovery automatic when posture valid again
-- Frame-by-frame updates prevent state lockup
+### Rep Counting
+- A rep needs every state in order. A skipped or too short state, or bad form, makes it a missed rep with a reason
+- Short tracking dropouts and brief bad form are forgiven, as set in the exercise file
+- A wrong exercise file stops the app at startup with a message that names the file and setting
 
 ### Storage
 - SQLite timeout configured (30s)
 - Database cleanup on normal exit
-- Foreign key constraints preserve data integrity
+- Foreign keys are declared, but SQLite does not enforce them unless `PRAGMA foreign_keys` is on, and it is not
 
 ### Camera
 - Graceful failure if camera unavailable
 - Frame read errors logged without crashing
-- User can recover with window close
+- The app exits if the camera cannot be opened
 
 ## Performance Considerations
 
 ### Real-time Requirements
 - Frame processing must be <33ms for 30 FPS
-- MediaPipe model complexity configurable (0 = lite, 2 = heavy)
-- Pose estimation dominates latency (~25-30ms on modern GPU)
+- MediaPipe model complexity is set in `camera_loop.py` (0 = lite, 1 = default, 2 = heavy); there is no command-line option
+- The camera frame rate varies, so measure time with the clock, not by counting frames
 
 ### Database
 - SQLite sufficient for MVP (local file, no network)
@@ -321,16 +327,16 @@ def session_summary(session_id: str):
 - CLI entry point for easy invocation
 
 ### Configuration
-- .env file for environment settings
-- No hardcoded paths or secrets
-- Logging configurable
+- Command-line options only; `.env` files are not read yet
+- `--verbose` turns on debug logging
 
 ### Monitoring
 - All major operations logged
 - Session summary printed on exit
 - Database persists for post-analysis
+- `--record DIR` saves raw video, so a session can be replayed
 
 ---
 
-**Last Updated**: 2026-02-24
-**Version**: 0.1.0 (MVP)
+**Last Updated**: 2026-12-30
+**Version**: 0.1.0 (in development)

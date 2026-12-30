@@ -11,12 +11,11 @@ import cv2
 import numpy as np
 
 from ..core.types import HoldEvent, RepEvent
-from ..exercises import Exercise, PushUpExercise, create_exercise
+from ..exercises import Exercise, create_exercise
 from ..metrics.calories import estimate_calories
 from ..pose.mediapipe_estimator import MediaPipePoseEstimator
 from ..storage.db import SessionDatabase
 from ..storage.repo import SessionRepository
-from ..tracking.rep_counter import RepCounter
 from ..ui.overlay import OverlayRenderer
 
 logger = logging.getLogger(__name__)
@@ -53,10 +52,6 @@ class CameraLoop:
         # Initialize components
         self.pose_estimator = MediaPipePoseEstimator(model_complexity=1)
         self.exercise: Exercise = create_exercise(exercise_name, user_weight_kg=user_weight_kg)
-        # Keep rep_counter exposed for backwards compatibility with push-up callers/tests
-        self.rep_counter: RepCounter | None = (
-            self.exercise.counter if isinstance(self.exercise, PushUpExercise) else None
-        )
         self.overlay_renderer = OverlayRenderer(draw_skeleton=True)
 
         # Initialize storage

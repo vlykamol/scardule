@@ -9,7 +9,7 @@ from datetime import datetime
 import cv2
 import numpy as np
 
-from ..core.types import PoseResult, TrackingState
+from ..core.types import PoseResult
 
 # Colors (BGR for OpenCV)
 COLOR_TEXT = (255, 255, 255)  # White
@@ -57,11 +57,11 @@ class OverlayRenderer:
         pose_result: PoseResult,
         rep_count: int,
         feedback: str,
-        state: TrackingState | str,
+        state: str,
         *,
         exercise_name: str = "Push-up",
         progress_label: str | None = None,
-        is_error: bool | None = None,
+        is_error: bool = False,
         secondary_text: str = "",
     ) -> np.ndarray:
         """Render overlay on frame.
@@ -71,10 +71,10 @@ class OverlayRenderer:
             pose_result: Pose estimation result.
             rep_count: Current rep count (used when progress_label is None).
             feedback: Feedback message (from tracking module).
-            state: Current state (TrackingState enum or string).
+            state: Name of the current state.
             exercise_name: Display name of the active exercise.
             progress_label: Optional formatted progress string (e.g. "Hold: 12.3s").
-            is_error: Optional explicit error flag controlling feedback color.
+            is_error: Whether the feedback is about a problem, shown in red.
             secondary_text: Optional extra line of live info (e.g. best hold).
 
         Returns:
@@ -86,9 +86,6 @@ class OverlayRenderer:
         # Draw pose skeleton
         if self.draw_skeleton and pose_result.landmarks:
             frame_copy = self._draw_skeleton(frame_copy, pose_result, width, height)
-
-        state_label = state.value if isinstance(state, TrackingState) else state
-        has_error = is_error if is_error is not None else (state == TrackingState.POSTURE_ERROR)
 
         # Draw exercise name (top-left, small header)
         cv2.putText(
@@ -114,7 +111,7 @@ class OverlayRenderer:
         )
 
         # Draw feedback (below progress readout)
-        feedback_color = COLOR_FEEDBACK_BAD if has_error else COLOR_FEEDBACK_GOOD
+        feedback_color = COLOR_FEEDBACK_BAD if is_error else COLOR_FEEDBACK_GOOD
         cv2.putText(
             frame_copy,
             feedback,
@@ -126,7 +123,7 @@ class OverlayRenderer:
         )
 
         # Draw state (top-right)
-        state_text = f"State: {state_label}"
+        state_text = f"State: {state}"
         text_size = cv2.getTextSize(state_text, FONT, FONT_SCALE, THICKNESS)[0]
         cv2.putText(
             frame_copy,
