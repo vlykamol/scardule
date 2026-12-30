@@ -16,18 +16,19 @@ SCHEMA_VERSION = 2
 class SessionDatabase:
     """SQLite database manager for activity sessions and rep events."""
 
-    def __init__(self, db_path: str | Path = "activity_intelligence.db"):
+    def __init__(self, db_path: str | Path = "activity_intelligence.db", timeout: float = 1.0):
         """Initialize database connection.
 
         Args:
             db_path: Path to SQLite database file.
+            timeout: Seconds to wait for a database lock before failing.
         """
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.connection = sqlite3.connect(
             str(self.db_path),
             detect_types=sqlite3.PARSE_DECLTYPES,
-            timeout=30.0,
+            timeout=timeout,
         )
         self.connection.row_factory = sqlite3.Row
         self._init_schema()

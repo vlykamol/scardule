@@ -287,5 +287,6 @@ def test_camera_loop_can_replay_saved_video(tmp_path):
         summary = loop.run()
         assert summary["elapsed_frames"] == total_frames
         assert summary["total_reps"] == 2
+        assert "stop_reason" not in summary
     finally:
         loop.close()
