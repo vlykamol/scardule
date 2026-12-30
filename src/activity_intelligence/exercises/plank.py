@@ -18,6 +18,9 @@ PLANK_MIN_CONFIDENCE = 0.5
 PLANK_MAX_HORIZONTAL_ANGLE_DEG = 30.0  # Shoulder-to-ankle line relative to horizontal
 PLANK_MIN_BODY_ANGLE_DEG = 160.0  # Shoulder-hip-ankle angle in world_landmarks
 PLANK_MIN_KNEE_ANGLE_DEG = 155.0  # Hip-knee-ankle angle in world_landmarks
+# How far the elbow or wrist must be below the shoulder, as a fraction of the
+# shoulder-to-ankle length. Lying flat gives about 0.05, a low forearm plank about 0.18.
+PLANK_MIN_ARM_DROP_RATIO = 0.10
 
 # Feedback messages
 MSG_GOOD_FORM = "Hold steady!"
@@ -44,9 +47,9 @@ def _clear_image_joints(
     return shoulder, hip, ankle
 
 
-def _body_tilt_degrees(shoulder: Landmark, ankle: Landmark) -> float:
-    """Angle in degrees between the shoulder-to-ankle line and horizontal in image coords."""
-    dx = abs(ankle.x - shoulder.x)
+def _body_tilt_degrees(shoulder: Landmark, ankle: Landmark, aspect_ratio: float) -> float:
+    """Angle in degrees between the shoulder-to-ankle line and horizontal in the image."""
+    dx = abs(ankle.x - shoulder.x) * aspect_ratio
     dy = abs(ankle.y - shoulder.y)
     if dx < 1e-6 and dy < 1e-6:
         return 90.0
@@ -64,14 +67,26 @@ def _hip_deviation_message(shoulder: Landmark, hip: Landmark, ankle: Landmark) -
     return MSG_LIFT_HIPS if hip.y > line_y else MSG_LOWER_HIPS
 
 
-def _is_supported_facing_down(landmarks: dict[str, Landmark], side: str) -> bool:
-    """Return True when the elbow or wrist on the visible side is below the shoulder."""
-    shoulder = landmarks.get(f"{side}_shoulder")
-    if shoulder is None or shoulder.confidence < PLANK_MIN_CONFIDENCE:
-        return False
+def _is_supported_on_arms(
+    landmarks: dict[str, Landmark],
+    side: str,
+    shoulder: Landmark,
+    ankle: Landmark,
+    aspect_ratio: float,
+) -> bool:
+    """Return True when the visible elbow or wrist is well below the shoulder.
+
+    Being only slightly below is not enough: that is also true when lying flat.
+    """
+    body_length = math.hypot((ankle.x - shoulder.x) * aspect_ratio, ankle.y - shoulder.y)
+    min_drop = PLANK_MIN_ARM_DROP_RATIO * body_length
     for joint in ("elbow", "wrist"):
         pt = landmarks.get(f"{side}_{joint}")
-        if pt is not None and pt.confidence >= PLANK_MIN_CONFIDENCE and pt.y > shoulder.y:
+        if (
+            pt is not None
+            and pt.confidence >= PLANK_MIN_CONFIDENCE
+            and pt.y - shoulder.y > min_drop
+        ):
             return True
     return False
 
@@ -111,10 +126,11 @@ class PlankExercise(Exercise):
 
         shoulder, hip, ankle = image_joints
 
-        if _body_tilt_degrees(shoulder, ankle) > PLANK_MAX_HORIZONTAL_ANGLE_DEG:
+        aspect_ratio = pose_result.aspect_ratio
+        if _body_tilt_degrees(shoulder, ankle, aspect_ratio) > PLANK_MAX_HORIZONTAL_ANGLE_DEG:
             return False, MSG_NOT_HORIZONTAL
 
-        if not _is_supported_facing_down(pose_result.landmarks, side):
+        if not _is_supported_on_arms(pose_result.landmarks, side, shoulder, ankle, aspect_ratio):
             return False, MSG_ARMS_BELOW_SHOULDERS
 
         body_angle = compute_body_angle(pose_result.world_landmarks)

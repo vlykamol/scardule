@@ -64,6 +64,8 @@ class PoseResult:
             and z use different scales, so do not measure joint angles from them.
         confidence: Overall pose confidence (0.0 to 1.0).
         world_landmarks: Joint names to 3D landmarks in meters, for measuring angles.
+        aspect_ratio: Frame width / height. Image x and y are fractions of the width and
+            height, so multiply x by this before measuring a slope in the image.
     """
 
     frame_id: int
@@ -71,6 +73,7 @@ class PoseResult:
     landmarks: dict[str, Landmark]
     confidence: float
     world_landmarks: dict[str, Landmark] = field(default_factory=dict)
+    aspect_ratio: float = 1.0
 
     def __post_init__(self) -> None:
         """Validate pose result."""

@@ -3,16 +3,20 @@
 import math
 from datetime import datetime, timedelta
 
+import numpy as np
 import pytest
 
 from activity_intelligence.core.types import Landmark, PoseResult
 from activity_intelligence.exercises import create_exercise
 from activity_intelligence.exercises.hold_timer import HoldState
 from activity_intelligence.exercises.plank import (
+    MSG_ARMS_BELOW_SHOULDERS,
     MSG_LIFT_HIPS,
     MSG_LOWER_HIPS,
+    MSG_NOT_HORIZONTAL,
     PlankExercise,
 )
+from activity_intelligence.pose.mediapipe_estimator import MediaPipePoseEstimator
 
 
 def make_plank_pose(
@@ -216,3 +220,89 @@ def test_flicker_under_half_second_is_ignored_and_3s_break_starts_new_hold():
     assert summary["total_holds"] == 2
     assert summary["best_hold_seconds"] == pytest.approx(5.0)
     assert summary["total_duration_seconds"] == pytest.approx(9.1)
+
+
+def make_floor_pose(shoulder, ankle, elbow, wrist) -> PoseResult:
+    """Build a straight body from (distance, height) points in meters, seen by a 16:9 camera."""
+
+    def along_body(t):
+        return tuple(s + t * (a - s) for s, a in zip(shoulder, ankle, strict=True))
+
+    points = {
+        "shoulder": shoulder,
+        "elbow": elbow,
+        "wrist": wrist,
+        "hip": along_body(0.42),
+        "knee": along_body(0.71),
+        "ankle": ankle,
+    }
+    # The camera sees an area 3.2 m wide and 1.8 m high
+    image = {name: (0.1 + x / 3.2, 0.9 - y / 1.8) for name, (x, y) in points.items()}
+    world = {name: (x, -y) for name, (x, y) in points.items()}
+    landmarks, world_landmarks = (
+        {
+            f"{side}_{name}": Landmark(x=x, y=y, z=0.0, confidence=0.95)
+            for side in ("left", "right")
+            for name, (x, y) in positions.items()
+        }
+        for positions in (image, world)
+    )
+    return PoseResult(
+        frame_id=1,
+        timestamp=datetime(2026, 1, 1),
+        landmarks=landmarks,
+        confidence=0.95,
+        world_landmarks=world_landmarks,
+        aspect_ratio=16 / 9,
+    )
+
+
+@pytest.mark.parametrize(
+    ("shoulder", "ankle", "elbow", "wrist"),
+    [
+        pytest.param((0, 0.55), (1.33, 0.10), (0, 0.30), (0, 0.05), id="straight-arm"),
+        pytest.param((0, 0.60), (1.31, 0.10), (0, 0.33), (0, 0.05), id="long straight arms"),
+        pytest.param((0, 0.30), (1.38, 0.10), (0, 0.05), (0.25, 0.05), id="forearm"),
+    ],
+)
+def test_real_plank_proportions_are_valid_on_a_wide_frame(shoulder, ankle, elbow, wrist):
+    is_valid, feedback = PlankExercise().check_form(make_floor_pose(shoulder, ankle, elbow, wrist))
+    assert is_valid, feedback
+
+
+def test_too_steep_is_still_rejected_on_a_wide_frame():
+    """Hands on a high support: about 37 degrees, over the 30 degree limit."""
+    pose = make_floor_pose((0, 0.95), (1.12, 0.10), (0, 0.70), (0, 0.45))
+    assert PlankExercise().check_form(pose) == (False, MSG_NOT_HORIZONTAL)
+
+
+@pytest.mark.parametrize(
+    ("elbow", "wrist"),
+    [
+        pytest.param((0.28, 0.07), (0.50, 0.04), id="arms by sides"),
+        pytest.param((-0.25, 0.05), (-0.50, 0.04), id="arms overhead"),
+        pytest.param((0.05, 0.06), (-0.15, 0.04), id="hands by shoulders"),
+    ],
+)
+def test_lying_flat_with_arms_on_the_floor_is_not_a_plank(elbow, wrist):
+    """The shoulder joint sits above the floor, so resting arms are slightly below it."""
+    pose = make_floor_pose((0, 0.12), (1.4, 0.06), elbow, wrist)
+    assert PlankExercise().check_form(pose) == (False, MSG_ARMS_BELOW_SHOULDERS)
+
+
+def test_estimator_reports_the_frame_aspect_ratio():
+    class NoPose:
+        pose_landmarks = None
+
+        def process(self, frame):
+            return self
+
+        def close(self):
+            pass
+
+    estimator = MediaPipePoseEstimator.__new__(MediaPipePoseEstimator)
+    estimator.pose = NoPose()
+    estimator._frame_count = 0
+    estimator._pose_visible = False
+    result = estimator.estimate(np.zeros((720, 1280, 3), dtype=np.uint8))
+    assert result.aspect_ratio == pytest.approx(16 / 9)
