@@ -20,6 +20,7 @@ PUSHUP_MET = 8.0
 # 2024 Adult Compendium of Physical Activities: light effort calisthenics (plank) = 2.8 METs
 # (Issue #4 started at 3.8 for moderate calisthenics; confirmed as 2.8 for plank specifically.)
 PLANK_MET = 2.8
+SIDE_PLANK_MET = PLANK_MET
 
 
 def estimate_calories(

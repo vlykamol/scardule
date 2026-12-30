@@ -10,6 +10,7 @@ from .registry import (
     get_exercise_spec,
     register_exercise,
 )
+from .side_plank import SidePlankExercise
 
 __all__ = [
     "Exercise",
@@ -18,6 +19,7 @@ __all__ = [
     "HoldTimer",
     "PlankExercise",
     "PushUpExercise",
+    "SidePlankExercise",
     "available_exercises",
     "create_exercise",
     "get_exercise_spec",
