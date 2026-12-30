@@ -511,11 +511,12 @@ def test_failed_save_on_exit_still_cleans_up(isolated_registry, monkeypatch, tmp
     )
     monkeypatch.setattr(repo, "save_hold", failing_save)
     try:
-        with pytest.raises(sqlite3.OperationalError, match="disk full"):
-            loop.run(max_frames=2)
+        summary = loop.run(max_frames=2)
     finally:
         loop.close()
 
+    assert summary["unsaved_holds"] == 1
+    assert any("hold(s) could not be saved" in w for w in summary["warnings"])
     assert cleaned_up == ["camera", "windows"]
     assert recorder._writer is None
     video = RealVideoCapture(str(next((tmp_path / "videos").glob("*.mp4"))))

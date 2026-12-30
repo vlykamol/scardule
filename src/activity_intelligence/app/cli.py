@@ -68,12 +68,12 @@ def format_session_summary(summary: dict) -> str:
             ]
         )
     lines.extend(_done_right_lines(summary))
-    lines.extend(
-        [
-            f"Estimated Calories:     {summary.get('estimated_calories', 0.0):.2f} kcal",
-            "=" * 60,
-        ]
-    )
+    lines.append(f"Estimated Calories:     {summary.get('estimated_calories', 0.0):.2f} kcal")
+    if summary.get("stop_reason"):
+        lines.append(f"Stopped Early:          {summary['stop_reason']}")
+    for warning in summary.get("warnings", []):
+        lines.append(f"Warning:                {warning}")
+    lines.append("=" * 60)
     return "\n".join(lines)
 
 

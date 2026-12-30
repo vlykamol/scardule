@@ -16,18 +16,19 @@ SCHEMA_VERSION = 2
 class SessionDatabase:
     """SQLite database manager for activity sessions and rep events."""
 
-    def __init__(self, db_path: str | Path = "activity_intelligence.db"):
+    def __init__(self, db_path: str | Path = "activity_intelligence.db", timeout: float = 0.05):
         """Initialize database connection.
 
         Args:
             db_path: Path to SQLite database file.
+            timeout: Seconds to wait for a database lock before failing.
         """
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.connection = sqlite3.connect(
             str(self.db_path),
             detect_types=sqlite3.PARSE_DECLTYPES,
-            timeout=30.0,
+            timeout=timeout,
         )
         self.connection.row_factory = sqlite3.Row
         self._init_schema()
@@ -108,8 +109,20 @@ class SessionDatabase:
             """
         )
 
-        self.connection.commit()
+        self._commit()
         logger.info(f"Database schema initialized at {self.db_path}")
+
+    def _commit(self) -> None:
+        """Commit, or undo the change if that fails.
+
+        A program reading the database can block the commit but not the insert before it.
+        Left in place, that insert would be stored as well as the one from the retry.
+        """
+        try:
+            self.connection.commit()
+        except sqlite3.Error:
+            self.connection.rollback()
+            raise
 
     def create_session(
         self,
@@ -134,7 +147,7 @@ class SessionDatabase:
             """,
             (session_id, datetime.now(), user_weight_kg, notes, exercise),
         )
-        self.connection.commit()
+        self._commit()
         logger.debug(f"Created session: {session_id} ({exercise})")
 
     def save_rep_event(
@@ -175,7 +188,7 @@ class SessionDatabase:
                 feedback,
             ),
         )
-        self.connection.commit()
+        self._commit()
 
     def save_hold_event(
         self,
@@ -215,7 +228,7 @@ class SessionDatabase:
                 feedback,
             ),
         )
-        self.connection.commit()
+        self._commit()
 
     def get_hold_events(self, session_id: str) -> list[dict]:
         """Retrieve all hold events for a session.
@@ -246,7 +259,7 @@ class SessionDatabase:
             """,
             (datetime.now(), session_id),
         )
-        self.connection.commit()
+        self._commit()
         logger.debug(f"Ended session: {session_id}")
 
     def get_session(self, session_id: str) -> dict | None:

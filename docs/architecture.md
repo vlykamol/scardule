@@ -188,7 +188,7 @@ rep_events:
 ```
 cli.py (argument parsing)
   ↓
-CameraLoop.__init__ (initialize all subsystems)
+CameraLoop.__init__ (receives injected parts from app/factory.py)
   ↓
 CameraLoop.run() (main loop)
   ├→ frame acquisition (cv2.VideoCapture)

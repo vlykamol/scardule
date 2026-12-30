@@ -334,7 +334,7 @@ python -m activity_intelligence.app.cli --camera --camera-index 1
 - Check camera resolution (1280x720+ recommended)
 
 ### High CPU usage
-- There is no command-line option for this yet. Lower `model_complexity` to 0 where `app/camera_loop.py` creates the pose estimator
+- There is no command-line option for this yet. Lower `model_complexity` to 0 where `app/factory.py` creates the pose estimator
 - `--fps` does not help: it only sets the playback speed of recorded videos
 
 ### Miscounting reps
