@@ -2,7 +2,7 @@
 
 Every rep-based exercise is one `.yaml` file. The file says what each state of the exercise looks like, and the app does the rest: counting, tips, the "done right" score, saving and calories. No Python is needed.
 
-The built-in files are in [`src/activity_intelligence/exercises/definitions/`](../src/activity_intelligence/exercises/definitions/): `push-up.yaml` and `squat.yaml`. Timed holds such as plank are still written in Python.
+The built-in files are in [`src/activity_intelligence/exercises/definitions/`](../src/activity_intelligence/exercises/definitions/): `push-up.yaml`, `squat.yaml`, `pull-up.yaml` and `crunch.yaml`. Timed holds such as plank are still written in Python.
 
 ## Quick start
 
@@ -96,7 +96,7 @@ Give each measurement a name and exactly one of these:
 | `x` | 1 | Position across the picture: 0 is the left edge, 1 the right |
 | `y` | 1 | Position **down** the picture: 0 is the top edge, 1 the bottom |
 
-Joints: `shoulder`, `elbow`, `wrist`, `hip`, `knee`, `ankle`. Add `left_` or `right_` to always use that side, for example `across: [left_ankle, right_ankle]`.
+Joints: `mouth`, `shoulder`, `elbow`, `wrist`, `hip`, `knee`, `ankle`. Add `left_` or `right_` to always use that side, for example `across: [left_ankle, right_ankle]`.
 
 Options:
 
@@ -118,6 +118,8 @@ Prefer angles and `relative_to` over `x` and `y`, which only work if the camera 
 | `missed` | no | Tip shown when a rep fails because of this state |
 
 Limits for a measurement are `min` and `max`, or `min_change` and `max_change`. A change is compared with the last second in the start state, so `shoulder_height: {min_change: 0.1}` means "0.1 more than when resting". That suits exercises like crunches, where everyone starts from a different pose.
+
+The start state needs a `min` or `max`. It can also have a change limit, which only applies when coming back to it: `back: {max: 22, max_change: 7}` means "lying down, and back to within 7 of where you started".
 
 ### Form rules
 

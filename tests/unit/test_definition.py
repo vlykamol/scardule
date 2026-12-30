@@ -141,7 +141,7 @@ def test_broken_files_name_the_file(tmp_path, text, message):
 
 def test_built_in_files_are_registered():
     names = {load_definition(path).name for path in BUILT_IN_FOLDER.glob("*.yaml")}
-    assert {"push-up", "squat"} <= names <= set(available_exercises())
+    assert {"push-up", "squat", "pull-up", "crunch"} <= names <= set(available_exercises())
 
 
 def test_folder_adds_and_customises_exercises(isolated_registry, tmp_path):  # noqa: F811

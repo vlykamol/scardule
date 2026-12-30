@@ -7,13 +7,15 @@ from typing import Any
 import mediapipe as mp
 import numpy as np
 
-from ..core.types import Landmark, PoseResult
+from ..core.types import BODY_JOINT_NAMES, Landmark, PoseResult
 from .interface import PoseEstimator
 
 logger = logging.getLogger(__name__)
 
-# MediaPipe landmark indices for common joints
+# MediaPipe landmark indices for the points we use
 LANDMARK_NAMES = {
+    9: "left_mouth",
+    10: "right_mouth",
     11: "left_shoulder",
     12: "right_shoulder",
     13: "left_elbow",
@@ -81,7 +83,9 @@ class MediaPipePoseEstimator(PoseEstimator):
         if results.pose_landmarks:
             landmarks = self._extract_landmarks(results.pose_landmarks)
             world_landmarks = self._extract_landmarks(results.pose_world_landmarks)
-            overall_confidence = sum(p.confidence for p in landmarks.values()) / len(landmarks)
+            overall_confidence = sum(landmarks[n].confidence for n in BODY_JOINT_NAMES) / len(
+                BODY_JOINT_NAMES
+            )
         elif self._pose_visible or self._frame_count == 1:
             # Log only when the pose is lost, not on every frame without one
             logger.warning(

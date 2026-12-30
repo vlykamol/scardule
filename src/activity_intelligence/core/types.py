@@ -7,12 +7,14 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 
-# Joints every pose estimator must provide, each with a left_ and right_ version
-JOINT_NAMES = frozenset(
+# Points every pose estimator must provide, each with a left_ and right_ version. The pose
+# confidence covers the body joints only, so a hidden face does not make a clear pose unusable.
+BODY_JOINT_NAMES = frozenset(
     f"{side}_{joint}"
     for side in ("left", "right")
     for joint in ("shoulder", "elbow", "wrist", "hip", "knee", "ankle")
 )
+JOINT_NAMES = BODY_JOINT_NAMES | {"left_mouth", "right_mouth"}
 
 
 class ExerciseKind(Enum):
