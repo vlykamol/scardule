@@ -3,7 +3,7 @@
 Defines data classes for pose landmarks, tracking state, and rep events.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 
@@ -53,14 +53,17 @@ class PoseResult:
     Attributes:
         frame_id: Sequential frame number.
         timestamp: Timestamp when frame was captured.
-        landmarks: Dictionary mapping joint names to Landmark objects.
+        landmarks: Joint names to image-normalized landmarks, for drawing. Their x, y
+            and z use different scales, so do not measure joint angles from them.
         confidence: Overall pose confidence (0.0 to 1.0).
+        world_landmarks: Joint names to 3D landmarks in meters, for measuring angles.
     """
 
     frame_id: int
     timestamp: datetime
     landmarks: dict[str, Landmark]
     confidence: float
+    world_landmarks: dict[str, Landmark] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Validate pose result."""

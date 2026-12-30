@@ -57,6 +57,11 @@ def main():
         help="Maximum frames to process (0 = unlimited, default: 0)",
     )
     parser.add_argument(
+        "--record",
+        metavar="DIR",
+        help="Save the raw camera video (no audio) in this folder (default: off)",
+    )
+    parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
@@ -79,6 +84,7 @@ def main():
             user_weight_kg=args.weight,
             db_path=args.db,
             target_fps=args.fps,
+            record_dir=args.record,
         )
 
         try:

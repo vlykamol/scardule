@@ -151,3 +151,45 @@ def compute_right_hip_angle(landmarks: dict[str, Landmark]) -> float:
         return compute_joint_angle(shoulder, hip, knee)
     except KeyError:
         return 0.0
+
+
+def _clearer_side(landmarks: dict[str, Landmark], joints: tuple[str, ...]) -> str:
+    """Pick the body side whose least visible joint is the more visible one.
+
+    From the side or a diagonal, the far limbs are hidden and their positions are
+    guesses, so averaging both sides would corrupt a good measurement.
+    """
+
+    def visibility(side: str) -> float:
+        points = [landmarks.get(f"{side}_{joint}") for joint in joints]
+        return min(p.confidence if p else -1.0 for p in points)
+
+    return "left" if visibility("left") > visibility("right") else "right"
+
+
+def compute_elbow_angle(landmarks: dict[str, Landmark]) -> float:
+    """Compute the elbow angle of the more clearly visible arm.
+
+    Args:
+        landmarks: Dictionary of landmark name to Landmark.
+
+    Returns:
+        Elbow angle in degrees, or 0.0 if neither arm was detected.
+    """
+    if _clearer_side(landmarks, ("shoulder", "elbow", "wrist")) == "left":
+        return compute_left_elbow_angle(landmarks)
+    return compute_right_elbow_angle(landmarks)
+
+
+def compute_hip_angle(landmarks: dict[str, Landmark]) -> float:
+    """Compute the hip angle of the more clearly visible side.
+
+    Args:
+        landmarks: Dictionary of landmark name to Landmark.
+
+    Returns:
+        Hip angle in degrees, or 0.0 if neither side was detected.
+    """
+    if _clearer_side(landmarks, ("shoulder", "hip", "knee")) == "left":
+        return compute_left_hip_angle(landmarks)
+    return compute_right_hip_angle(landmarks)

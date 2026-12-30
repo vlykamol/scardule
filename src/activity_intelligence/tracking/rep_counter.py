@@ -4,7 +4,7 @@ import logging
 import uuid
 
 from ..core.types import PoseResult, RepEvent, TrackingState
-from ..pose.angles import compute_left_elbow_angle, compute_right_elbow_angle
+from ..pose.angles import compute_elbow_angle
 from .fsm import PushUpFSM
 from .posture import PostureChecker
 
@@ -56,22 +56,13 @@ class RepCounter:
         # Check posture
         posture_valid, posture_feedback = self.posture_checker.check(pose_result)
 
-        # Get elbow angles (use average or max to be robust)
-        left_elbow = compute_left_elbow_angle(pose_result.landmarks)
-        right_elbow = compute_right_elbow_angle(pose_result.landmarks)
-
-        # Use average of both elbows, fallback to either if one missing
-        if left_elbow > 0 and right_elbow > 0:
-            elbow_angle = (left_elbow + right_elbow) / 2.0
-        elif left_elbow > 0:
-            elbow_angle = left_elbow
-        elif right_elbow > 0:
-            elbow_angle = right_elbow
-        else:
-            elbow_angle = 0.0
+        elbow_angle = compute_elbow_angle(pose_result.world_landmarks)
 
         # Update FSM
+        previous_state = self.fsm.state
         current_state, new_reps = self.fsm.update(elbow_angle, posture_valid)
+        if current_state == TrackingState.POSTURE_ERROR and previous_state != current_state:
+            logger.info(f"Tracking paused: {posture_feedback}")
 
         # If a rep was completed, create RepEvent
         if new_reps > 0:
