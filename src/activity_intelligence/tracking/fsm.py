@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 # ~180 is a straight arm, and the angle shrinks as the elbow bends.
 ELBOW_TOP_THRESHOLD = 150.0  # Above this = arms nearly straight
 ELBOW_TRANSITION_THRESHOLD = 120.0  # Rough midpoint for state transitions
-ELBOW_BOTTOM_THRESHOLD = 100.0  # Below this = elbows bent, approaching 90 degrees
+ELBOW_BOTTOM_THRESHOLD = 110.0  # Below this = bottom; full reps on video measured 83-99
 
 
 class PushUpFSM:

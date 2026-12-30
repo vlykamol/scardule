@@ -47,7 +47,7 @@ def push_up_angles(deepest: int, reps: int) -> list[int]:
     return one_rep * reps
 
 
-@pytest.mark.parametrize(("deepest", "expected"), [(70, 10), (90, 10), (125, 0)])
+@pytest.mark.parametrize(("deepest", "expected"), [(70, 10), (90, 10), (105, 10), (125, 0)])
 def test_counts_realistic_push_ups(deepest, expected):
     """Full push-ups count; shallow dips do not."""
     counter = RepCounter()
