@@ -17,6 +17,9 @@ logger = logging.getLogger(__name__)
 # Source: https://health.gov/sites/default/files/2019-09/paguide508.pdf
 PUSHUP_MET = 8.0
 
+# 2024 Adult Compendium of Physical Activities: light calisthenics (crunches / curl-ups) = 2.8 METs
+CRUNCH_MET = 2.8
+
 
 def estimate_calories(
     weight_kg: float,
