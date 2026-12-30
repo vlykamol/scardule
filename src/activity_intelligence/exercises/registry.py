@@ -1,8 +1,9 @@
 """Registry mapping exercise CLI names to their factories and metadata."""
 
 from ..core.types import ExerciseKind
-from ..metrics.calories import PUSHUP_MET
+from ..metrics.calories import PULL_UP_MET, PUSHUP_MET
 from .base import Exercise, ExerciseSpec
+from .pull_up import PullUpExercise
 from .push_up import PushUpExercise
 
 _REGISTRY: dict[str, ExerciseSpec] = {}
@@ -43,6 +44,18 @@ register_exercise(
         kind=ExerciseKind.REPS,
         met_value=PUSHUP_MET,
         factory=lambda session_id, weight: PushUpExercise(
+            session_id=session_id, user_weight_kg=weight
+        ),
+    )
+)
+
+register_exercise(
+    ExerciseSpec(
+        name=PullUpExercise.name,
+        display_name=PullUpExercise.display_name,
+        kind=ExerciseKind.REPS,
+        met_value=PULL_UP_MET,
+        factory=lambda session_id, weight: PullUpExercise(
             session_id=session_id, user_weight_kg=weight
         ),
     )

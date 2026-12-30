@@ -28,6 +28,15 @@ LANDMARK_NAMES = {
     28: "right_ankle",
 }
 
+# Additional landmarks used by specific exercises (e.g. pull-up chin height).
+# Kept separate from LANDMARK_NAMES so overall_confidence stays identical for push-ups.
+EXTRA_LANDMARK_NAMES = {
+    9: "mouth_left",
+    10: "mouth_right",
+}
+
+ALL_LANDMARK_NAMES = {**LANDMARK_NAMES, **EXTRA_LANDMARK_NAMES}
+
 
 class MediaPipePoseEstimator(PoseEstimator):
     """Pose estimator using MediaPipe Pose model.
@@ -81,7 +90,8 @@ class MediaPipePoseEstimator(PoseEstimator):
         if results.pose_landmarks:
             landmarks = self._extract_landmarks(results.pose_landmarks)
             world_landmarks = self._extract_landmarks(results.pose_world_landmarks)
-            overall_confidence = sum(p.confidence for p in landmarks.values()) / len(landmarks)
+            core_confidences = [landmarks[name].confidence for name in LANDMARK_NAMES.values()]
+            overall_confidence = sum(core_confidences) / len(core_confidences)
         elif self._pose_visible or self._frame_count == 1:
             # Log only when the pose is lost, not on every frame without one
             logger.warning(
@@ -107,7 +117,7 @@ class MediaPipePoseEstimator(PoseEstimator):
                 z=float(mp_landmarks.landmark[idx].z),
                 confidence=float(mp_landmarks.landmark[idx].visibility),
             )
-            for idx, name in LANDMARK_NAMES.items()
+            for idx, name in ALL_LANDMARK_NAMES.items()
         }
 
     def __del__(self) -> None:

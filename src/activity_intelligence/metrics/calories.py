@@ -17,6 +17,10 @@ logger = logging.getLogger(__name__)
 # Source: https://health.gov/sites/default/files/2019-09/paguide508.pdf
 PUSHUP_MET = 8.0
 
+# 2024 Adult Compendium of Physical Activities: vigorous calisthenics (pull-ups) = 7.5 METs
+# (updated from 8.0 in the 2011 Compendium)
+PULL_UP_MET = 7.5
+
 
 def estimate_calories(
     weight_kg: float,
