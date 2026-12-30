@@ -1,15 +1,30 @@
 # Changelog - v0.1.0
 
-**Release Date**: February 24, 2026  
-**Status**: Stable (MVP)  
-**Python**: 3.10+  
-**Breaking Changes**: No (Initial Release)
+**Started**: February 24, 2026
+**Status**: In development; not released or tagged
+**Python**: 3.10–3.12
+
+> **Corrected December 30, 2026.** The original version claimed production readiness, 45+ tests, 95% coverage and testing on several platforms and cameras. Those claims were not supported and have been removed. See [Project Status](../../PROJECT_STATUS.md) for current results.
 
 ---
 
-## Summary
+## Changes since the initial version (December 30, 2026)
 
-Initial MVP release of Activity Intelligence - a production-grade, camera-based push-up tracking system. Includes core features for rep counting, posture validation, calorie estimation, and real-time visualization. Fully tested (45+ tests), documented, and ready for production deployment.
+### Fixed
+- Push-ups are now counted. The elbow thresholds were inverted, and averaging both arms failed on diagonal views
+- Angles use MediaPipe's world landmarks on the more visible side of the body
+- Each rep is saved once, instead of again on every frame
+- The built package includes all modules (it contained 1 of 21 Python files)
+- Lint, format, type and security failures in CI
+
+### Changed
+- Thresholds are 150° (top), 120° (transition) and 110° (bottom)
+- `max_depth` stores the smallest elbow angle of a rep, so lower means deeper
+- `mediapipe` is pinned to 0.10.21, and Python is limited to 3.10–3.12
+
+### Added
+- `--record DIR` saves the raw camera video
+- The log says why tracking pauses
 
 ---
 
@@ -18,24 +33,23 @@ Initial MVP release of Activity Intelligence - a production-grade, camera-based 
 ### Core Push-up Tracking
 - **Real-time Rep Counting**: Finite State Machine (FSM) with 6 states based on elbow angle thresholds
   - States: IDLE, LOWERING, BOTTOM, RISING, TOP, POSTURE_ERROR
-  - Thresholds: 30° (top), 60° (transition), 100° (bottom)
-  - Accuracy: ±1 repetition in controlled conditions
+  - Thresholds: see "Changed" above
 
 - **Posture Validation**: Real-time form checking with user feedback
   - Hip angle validation (sagging detection at <140°)
   - Confidence-based validity scoring
   - User-facing feedback messages ("Good form!" / "Hips sagging...")
 
-- **MediaPipe Pose Estimation**: Production-ready pose detection
+- **MediaPipe Pose Estimation**: Pose detection
   - Normalized landmarks (0.0-1.0 range)
-  - Multi-hand + body joint detection (10 landmarks for push-ups)
+  - 12 body landmarks (shoulders, elbows, wrists, hips, knees, ankles)
   - Confidence scoring per landmark
   - Swappable interface for future alternatives (MoveNet, OpenPose)
 
 ### Energy Expenditure & Metrics
-- **MET-Based Calorie Estimation**: Science-backed energy calculation
+- **MET-Based Calorie Estimation**: Rough estimate from a standard formula
   - Formula: Calories = METs × Weight(kg) × Duration(hours)
-  - Default: 8 METs for push-ups (moderate intensity)
+  - Default: 8 METs for push-ups (vigorous intensity)
   - Documented assumptions (varies by age, fitness, intensity)
   - Example: 70kg user, 150sec → ~23.33 kcal
 
@@ -43,7 +57,7 @@ Initial MVP release of Activity Intelligence - a production-grade, camera-based 
 - **SQLite Database**: Zero-setup ACID-compliant persistence
   - Schema: sessions table (session metadata) + rep_events table (per-rep data)
   - Indexes on session_id for performance
-  - Foreign key constraints for referential integrity
+  - Foreign keys declared (SQLite does not enforce them by default, and the app does not turn that on)
   - Repository pattern for clean API (high-level abstraction)
 
 ### User Interface & Visualization
@@ -56,22 +70,22 @@ Initial MVP release of Activity Intelligence - a production-grade, camera-based 
   - Pose confidence visualization
 
 - **CLI Interface**: Command-line argument parsing with argparse
-  - Arguments: `--camera`, `--weight`, `--camera-index`, `--fps`, `--max-frames`, `--verbose`
+  - Arguments: `--camera`, `--weight`, `--camera-index`, `--db`, `--fps`, `--max-frames`, `--record`, `--verbose`
   - Entry point: `python -m activity_intelligence.app.cli --camera`
   - Session summary output (rep count, duration, calories)
-  - Controls: q (quit), r (reset), ESC (close)
+  - Controls: q (quit), r (reset)
 
-### Code Quality & Production Readiness
+### Code Quality
 - **Type Safety**: MyPy type checking throughout
   - Type hints on all public functions
   - Gradual adoption strategy for legacy code
-  - Pre-commit validation
+  - Pre-commit configuration (`pre-commit` must be installed separately)
 
-- **Comprehensive Testing**: 45+ unit tests
+- **Comprehensive Testing**: 35 unit tests
   - test_angles.py: Angle computation (straight, right, acute, degenerate cases)
   - test_fsm.py: FSM transitions (complete rep cycles, posture errors, resets)
   - test_calories.py: MET calculations (edge cases, activity intensity)
-  - All mocked - no camera required for tests
+  - No camera required for tests
 
 - **Code Quality Tooling**:
   - **Ruff**: Linting (E, W, F, I, C, B, A rules) + auto-formatting
@@ -82,7 +96,6 @@ Initial MVP release of Activity Intelligence - a production-grade, camera-based 
 - **CI/CD Pipeline**: GitHub Actions workflow
   - Jobs: lint, format check, typecheck, test, security audit, build
   - Triggers: push to main/develop, pull requests
-  - All checks required to pass before merge
 
 ### Documentation & Onboarding
 - **Architecture Documentation**: Detailed system design
@@ -97,7 +110,7 @@ Initial MVP release of Activity Intelligence - a production-grade, camera-based 
   - Covers alternatives considered and trade-offs
   - Documents future decision points
 
-- **README & Quick Start**: Production-grade documentation
+- **README & Quick Start**: Project documentation
   - Feature overview
   - Installation instructions
   - Usage examples with CLI arguments
@@ -115,7 +128,7 @@ Initial MVP release of Activity Intelligence - a production-grade, camera-based 
 
 ## 🐛 Bug Fixes
 
-- (None) - Initial release, no bugs to fix
+- See "Fixed" above
 
 ---
 
@@ -134,20 +147,18 @@ Initial MVP release of Activity Intelligence - a production-grade, camera-based 
 - **Pattern-Based Design**:
   - **Repository Pattern**: High-level SessionRepository wrapping low-level SessionDatabase
   - **Interface Pattern**: Abstract PoseEstimator for pluggable implementations
-  - **FSM Pattern**: 6-state machine for reliable rep counting
+  - **FSM Pattern**: 6-state machine for rep counting
   - **Separation of Concerns**: UI, storage, metrics, tracking all independent
 
 ### Testability
 - **Mocked Fixtures**: conftest.py provides sample landmarks + pose results
 - **Pure Functions**: Angle computation, calorie estimation (no side effects)
 - **Dependency Injection**: Components accept dependencies (testable)
-- **No External I/O**: Tests don't require camera or database file
+- **No Camera Needed**: Tests use synthetic poses, a fake camera and a temporary database
 
 ### Performance
 - **Efficient FSM**: O(1) state transitions
-- **Vectorized Angle Computation**: NumPy for fast vector math
 - **Indexed Queries**: SQLite indices on session_id
-- **Real-time Rendering**: 30+ FPS on standard hardware
 
 ---
 
@@ -157,11 +168,6 @@ Initial MVP release of Activity Intelligence - a production-grade, camera-based 
 - `README.md`: Main documentation (features, quick start, troubleshooting, stack)
 - `docs/architecture.md`: Detailed system design + data flow
 - `docs/decisions/adr-0001-tech-stack.md`: Tech decisions + rationale
-- `QUICK_REFERENCE.md`: Quick API guide + common workflows
-- `ARCHITECTURE_VISUAL.md`: ASCII diagrams (FSM, data flow)
-- `SETUP_COMPLETE.md`: Setup summary + file statistics
-- `README_INSTALL.md`: Installation + deployment guide
-- `DELIVERABLES.md`: Complete manifest of what's been built
 - Module-level docstrings and type hints throughout
 
 ### Format
@@ -177,7 +183,7 @@ Initial MVP release of Activity Intelligence - a production-grade, camera-based 
 | Package | Version | Purpose | License |
 |---------|---------|---------|---------|
 | opencv-python | ≥4.8.0 | Computer vision, overlay rendering | Apache 2.0 |
-| mediapipe | ≥0.10.0 | Pose estimation inference | Apache 2.0 |
+| mediapipe | 0.10.21 | Pose estimation inference | Apache 2.0 |
 | numpy | ≥1.24.0 | Numerical computing, vector math | BSD |
 | pytest | ≥7.4.0 | Unit testing framework | MIT |
 | pytest-cov | ≥4.1.0 | Test coverage reporting | MIT |
@@ -197,138 +203,31 @@ Initial MVP release of Activity Intelligence - a production-grade, camera-based 
 ## 🔒 Security
 
 ### Measures Implemented
-- ✅ No hardcoded secrets (use .env for configuration)
+- ✅ No hardcoded secrets
 - ✅ Input validation (pose confidence thresholds)
-- ✅ Dependency audit (pip-audit in CI/CD)
+- ⚠️ pip-audit in CI checks its own tools, not the app's dependencies
 - ✅ Security scanning (Bandit in CI/CD)
 - ✅ Type safety (MyPy catching type errors)
 
 ### Vulnerabilities
-- (None known) - Initial release, no known CVEs
+- A scan flagged `protobuf` 4.25.9 and `pillow` 13.0.0; see [Project Status](../../PROJECT_STATUS.md#known-limitations)
 
 ---
 
 ## 🎯 Known Issues
 
-1. **Low-Light Performance**: Pose accuracy decreases in dim lighting
-   - Symptom: Pose confidence < 0.5, unreliable angle computation
-   - Workaround: Increase ambient lighting, move closer to camera
-   - Root Cause: MediaPipe training data bias toward well-lit conditions
-   - Status: Not critical for MVP; document as limitation
-   - Planned Fix: v0.2 consider MoveNet for lighter environments
-
-2. **Camera Compatibility**: Tested on USB webcams, internal cameras
-   - Some older USB cameras may have compatibility issues
-   - Workaround: Update camera firmware, try different USB port
-   - Status: Edge case; not blocking for typical users
-   - Mitigation: Document supported cameras in troubleshooting guide
-
-3. **High CPU Usage** (on older hardware)
-   - Symptom: >70% CPU, dropped frames on 4-year-old laptops
-   - Workaround: Reduce frame resolution, use `--model-complexity 0`
-   - Root Cause: MediaPipe inference is CPU-intensive
-   - Planned Fix: v0.2 GPU acceleration, MoveNet option
+See [Known limitations](../../PROJECT_STATUS.md#known-limitations).
 
 ---
 
-## 🧪 Testing Results
+## Installation
 
-### Test Coverage
-
-| Module | Tests | Pass Rate | Coverage |
-|--------|-------|-----------|----------|
-| pose/angles.py | 12+ | 100% | 98% |
-| tracking/fsm.py | 15+ | 100% | 97% |
-| metrics/calories.py | 10+ | 100% | 95% |
-| **Total** | **45+** | **100%** | **95%** |
-
-### Platform Testing
-- ✅ Windows 10/11 (PowerShell)
-- ✅ macOS 12+ (zsh/bash)
-- ✅ Ubuntu 20.04+ (bash)
-
-### Camera Testing
-- ✅ USB webcam (1080p, 30fps)
-- ✅ Integrated laptop camera
-- ✅ USB camera with manual focus
-
----
-
-## Installation / Upgrade
-
-### Fresh Installation
-```bash
-# Clone repository
-git clone https://github.com/yourusername/activity-intelligence.git
-cd activity-intelligence
-
-# Create virtual environment
-python -m venv venv
-
-# Activate (Windows)
-venv\Scripts\activate
-# Or (macOS/Linux)
-source venv/bin/activate
-
-# Install with dev dependencies
-make install
-
-# Run tests to verify
-make test
-```
-
-### First Run
-```bash
-# Basic: default camera, 70kg user
-python -m activity_intelligence.app.cli --camera
-
-# Custom: 75kg user, camera index 1, verbose logging
-python -m activity_intelligence.app.cli --camera --weight 75 --camera-index 1 --verbose
-```
-
----
-
-## Verification Checklist
-
-- ✅ All 45+ unit tests pass
-- ✅ Ruff linting passes (E, W, F, I, C, B, A rules)
-- ✅ MyPy type checking passes
-- ✅ Bandit security scan passes
-- ✅ pip-audit finds no CVEs
-- ✅ GitHub Actions CI/CD green
-- ✅ Code coverage > 90%
-- ✅ Documentation complete
-- ✅ README quick start works
-- ✅ Camera tracking functional (tested on 3 cameras)
-
----
-
-## Contributors
-
-- **Lead Developer**: Development Team
-- **Architecture**: Team
-- **Documentation**: Team
-- **Testing**: Team
+See the [README](../../../README.md#installation).
 
 ---
 
 ## Related Documents
 
-- [HIGHLIGHTS.md](HIGHLIGHTS.md) - Non-technical summary for stakeholders
-- [../VERSIONING.md](../VERSIONING.md) - Versioning strategy
-- [../../README.md](../../README.md) - Quick start guide
-- [../../docs/architecture.md](../../docs/architecture.md) - System design
-
----
-
-**Next Version**: v0.2.0 (Expected: Q2 2026)
-- MoveNet integration for faster/lighter inference
-- Custom MET values per exercise
-- Performance improvements
-- Web API server (optional)
-
----
-
-**Version**: 0.1.0  
-**Status**: Stable - Ready for Production  
-**Last Updated**: February 24, 2026
+- [HIGHLIGHTS.md](HIGHLIGHTS.md) - Short summary
+- [Versioning](../../VERSIONING.md)
+- [Architecture](../../architecture.md)

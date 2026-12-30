@@ -74,7 +74,7 @@ Display
 ### `core/types.py`
 **Responsibility**: Define core data structures
 - `Landmark`: 3D body joint (x, y, z, confidence)
-- `PoseResult`: Complete pose estimation
+- `PoseResult`: Pose for one frame, with image landmarks (for drawing) and world landmarks (for angles)
 - `RepEvent`: Completed repetition metadata
 - `TrackingState`: FSM state enum
 
@@ -89,11 +89,13 @@ Display
 **Key Functions**:
 - `estimate(frame) → PoseResult`
 - `compute_joint_angle(a, b, c) → float` (angle in degrees)
-- Helper functions for specific joints (elbow, hip, etc.)
+- `compute_elbow_angle(landmarks)` and `compute_hip_angle(landmarks)`: use the more visible side of the body
 
 **Assumptions**:
 - Input: BGR frames from OpenCV
-- Output: Normalized landmarks [0.0, 1.0] with confidence [0.0, 1.0]
+- Output: image landmarks, normalized to the frame (values can fall slightly outside 0–1), and world landmarks in metres, centred on the hips
+- Measure joint angles from world landmarks only. The x, y and z of image landmarks have different scales, so angles from them are wrong
+- Do not average left and right: from the side or a diagonal, the far limbs are guesses
 - MediaPipe handles internal coordinates and transformations
 
 ### `tracking/` - Rep Counting & Form Validation
@@ -102,11 +104,11 @@ Display
 **Components**:
 1. **fsm.py** - Finite State Machine
    - States: IDLE, LOWERING, BOTTOM, RISING, TOP, POSTURE_ERROR
-   - Transitions based on elbow angle thresholds
+   - Transitions based on elbow angle thresholds: 150° (top), 120° (transition), 110° (bottom); 180° is a straight arm
    - Maintains rep count and metadata
 
 2. **posture.py** - Posture Validation
-   - Checks hip angle (sagging detection)
+   - Checks hip angle (under 140° is reported as sagging)
    - Returns boolean + feedback string
    - Pure logic, testable
 
@@ -129,7 +131,7 @@ Display
 **Formula**: `Calories = METs × Weight (kg) × Duration (hours)`
 
 **Assumptions**:
-- Push-ups: 8 METs (moderate intensity)
+- Push-ups: 8 METs (vigorous intensity)
 - Formula is population-average approximation
 - Actual burn varies by individual factors (age, fitness, effort)
 
@@ -156,7 +158,8 @@ sessions:
 rep_events:
   - id (INTEGER PRIMARY KEY)
   - session_id, rep_number, timestamp
-  - duration_seconds, max_depth
+  - duration_seconds
+  - max_depth (smallest elbow angle in the rep, so lower means deeper)
   - posture_valid (INTEGER 0/1)
   - feedback (TEXT)
   - FOREIGN KEY (session_id) → sessions
@@ -243,30 +246,30 @@ Print summary + cleanup
 
 ### Pose Estimation
 - Missing landmarks handled gracefully (0.0 angle fallback)
-- Low confidence detected and logged
+- Low confidence pauses tracking, and the reason is logged
 - No crash on pose detection failure
 
 ### FSM
 - Posture errors move to POSTURE_ERROR state
-- Recovery automatic when posture valid again
+- Recovery automatic when posture valid again, but a rep interrupted on the way up (elbow at about 100–150°) is not counted
 - Frame-by-frame updates prevent state lockup
 
 ### Storage
 - SQLite timeout configured (30s)
 - Database cleanup on normal exit
-- Foreign key constraints preserve data integrity
+- Foreign keys are declared, but SQLite does not enforce them unless `PRAGMA foreign_keys` is on, and it is not
 
 ### Camera
 - Graceful failure if camera unavailable
 - Frame read errors logged without crashing
-- User can recover with window close
+- The app exits if the camera cannot be opened
 
 ## Performance Considerations
 
 ### Real-time Requirements
 - Frame processing must be <33ms for 30 FPS
-- MediaPipe model complexity configurable (0 = lite, 2 = heavy)
-- Pose estimation dominates latency (~25-30ms on modern GPU)
+- MediaPipe model complexity is set in `camera_loop.py` (0 = lite, 1 = default, 2 = heavy); there is no command-line option
+- The camera frame rate varies, so measure time with the clock, not by counting frames
 
 ### Database
 - SQLite sufficient for MVP (local file, no network)
@@ -321,16 +324,16 @@ def session_summary(session_id: str):
 - CLI entry point for easy invocation
 
 ### Configuration
-- .env file for environment settings
-- No hardcoded paths or secrets
-- Logging configurable
+- Command-line options only; `.env` files are not read yet
+- `--verbose` turns on debug logging
 
 ### Monitoring
 - All major operations logged
 - Session summary printed on exit
 - Database persists for post-analysis
+- `--record DIR` saves raw video, so a session can be replayed
 
 ---
 
-**Last Updated**: 2026-02-24
-**Version**: 0.1.0 (MVP)
+**Last Updated**: 2026-12-30
+**Version**: 0.1.0 (in development)
