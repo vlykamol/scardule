@@ -1,8 +1,8 @@
 # Creating an exercise
 
-Every rep-based exercise is one `.yaml` file. The file says what each state of the exercise looks like, and the app does the rest: counting, tips, the "done right" score, saving and calories. No Python is needed.
+Every rep-based or timed hold exercise is one `.yaml` file. The file says what each state or held pose looks like, and the app does the rest: counting or timing, tips, the "done right" score, saving and calories. No Python is needed.
 
-The built-in files are in [`src/activity_intelligence/exercises/definitions/`](../src/activity_intelligence/exercises/definitions/): `push-up.yaml`, `squat.yaml`, `pull-up.yaml` and `crunch.yaml`. Timed holds such as plank are still written in Python.
+The built-in files are in [`src/activity_intelligence/exercises/definitions/`](../src/activity_intelligence/exercises/definitions/): `push-up.yaml`, `squat.yaml`, `pull-up.yaml`, `crunch.yaml`, and `plank.yaml`.
 
 ## Quick start
 
@@ -93,6 +93,7 @@ Give each measurement a name and exactly one of these:
 | `drop` | 2 | How far the second joint is **below** the first. Negative means above |
 | `across` | 2 | Sideways distance between two joints |
 | `distance` | 2 | Straight-line distance between two joints |
+| `line_offset` | 3 | How far the middle joint is **below** the line between the first and third. Negative means above |
 | `x` | 1 | Position across the picture: 0 is the left edge, 1 the right |
 | `y` | 1 | Position **down** the picture: 0 is the top edge, 1 the bottom |
 
@@ -164,8 +165,48 @@ Error: my-exercises/curl.yaml: states.up.next: unknown state 'top'
 
 Among other things, the check catches spelling mistakes in settings, settings given twice, states that do not form a loop, limits that can never be met, and exercises that would count reps while standing still.
 
+## Timed holds (`kind: hold`)
+
+Set `kind: hold` to describe an isometric hold such as a plank or wall sit. The app reuses `HoldTimer`: the timer starts after `min_seconds` of good form, ignores breaks shorter than `grace_seconds`, pauses and resumes on longer breaks, and ends the hold after `end_seconds`.
+
+| Setting | Needed | Meaning |
+|---|---|---|
+| `kind` | yes | `hold` (omitting `kind` defaults to `reps`) |
+| `hold.rules` | yes | List of `{pose, message}` rules (with optional `when` guard limits) checked in order; the first failing rule supplies the live tip |
+| `hold.min_seconds` | no | Seconds of good form before the hold begins (1.0) |
+| `hold.grace_seconds` | no | Ignore breaks shorter than this (0.5) |
+| `hold.end_seconds` | no | End the hold after this much broken form or lost pose (3.0) |
+| `hold.hint` | no | Message while holding good form (`Hold steady!`) |
+| `hold.start_hint` | no | Message before the hold begins |
+
+Full example (`my-exercises/wall-sit.yaml`):
+
+```yaml
+name: wall-sit
+display_name: Wall sit
+kind: hold
+met: 3.0
+
+measurements:
+  knee: {angle: [hip, knee, ankle]}
+  back: {tilt: [shoulder, hip]}
+
+hold:
+  min_seconds: 1.0
+  grace_seconds: 0.5
+  end_seconds: 3.0
+  hint: Hold steady!
+  start_hint: Slide down into a wall sit to start
+  rules:
+    - pose:
+        back: {min: 70}
+      message: Keep your back flat against the wall
+    - pose:
+        knee: {min: 75, max: 115}
+      message: Bend your knees to about 90 degrees
+```
+
 ## Limits of this format
 
-- States form one loop. Exercises where each rep can go a different way are not supported.
-- Only rep-based exercises. Plank uses `HoldTimer` in `exercises/hold_timer.py`.
+- Rep states form one loop. Exercises where each rep can go a different way are not supported.
 - Only the 12 joints above. More can be added in `core/types.py` and `pose/mediapipe_estimator.py`.

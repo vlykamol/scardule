@@ -123,7 +123,7 @@ The state machine knows nothing about specific exercises.
 - `base.py`: `Exercise`, the interface the camera loop uses
 - `state_exercise.py`: `StateExercise`, which runs any exercise file
 - `definitions/`: The built-in exercise files
-- `plank.py`, `hold_timer.py`: Timed holds
+- `hold_exercise.py`, `hold_timer.py`: Timed holds loaded from YAML (`definitions/plank.yaml`)
 - `registry.py`: Finds exercises by name, and loads folders of exercise files
 
 ### `metrics/` - Energy Expenditure

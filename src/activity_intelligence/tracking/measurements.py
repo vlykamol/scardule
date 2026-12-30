@@ -18,11 +18,12 @@ MEASUREMENT_JOINTS = {
     "drop": 2,  # How far the second joint is below the first (negative = above)
     "across": 2,  # Sideways distance between two joints, never negative
     "distance": 2,  # Straight-line distance between two joints
+    "line_offset": 3,  # How far joint 2 is below the line from joint 1 to 3 (negative = above)
     "x": 1,  # Position across the picture: 0 = left edge, 1 = right edge
     "y": 1,  # Position down the picture: 0 = top edge, 1 = bottom edge
 }
 DEGREE_KINDS = ("angle", "tilt")
-SCALABLE_KINDS = ("drop", "across", "distance")
+SCALABLE_KINDS = ("drop", "across", "distance", "line_offset")
 
 
 @dataclass(frozen=True)
@@ -80,12 +81,15 @@ class Measurement:
         if self.kind == "y":
             return points[0].y
 
-        first, last = points
-        value = {
-            "drop": last.y - first.y,
-            "across": abs(last.x - first.x) * aspect_ratio,
-            "distance": _image_distance(first, last, aspect_ratio),
-        }[self.kind]
+        if self.kind == "line_offset":
+            value = _line_offset(points[0], points[1], points[2])
+        else:
+            first, last = points
+            value = {
+                "drop": last.y - first.y,
+                "across": abs(last.x - first.x) * aspect_ratio,
+                "distance": _image_distance(first, last, aspect_ratio),
+            }[self.kind]
         if not self.relative_to:
             return value
         chain = find(self.relative_to)
@@ -105,3 +109,13 @@ def is_one_sided(joint: str) -> bool:
 def _image_distance(a: Landmark, b: Landmark, aspect_ratio: float) -> float:
     """Distance in the picture, in picture heights."""
     return math.hypot((b.x - a.x) * aspect_ratio, b.y - a.y)
+
+
+def _line_offset(first: Landmark, middle: Landmark, last: Landmark) -> float:
+    """How far `middle` is below the line from `first` to `last` (positive = below)."""
+    span_x = last.x - first.x
+    if abs(span_x) < 1e-6:
+        return 0.0
+    t = (middle.x - first.x) / span_x
+    line_y = first.y + t * (last.y - first.y)
+    return middle.y - line_y
