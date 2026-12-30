@@ -4,13 +4,17 @@ Orchestrates pose estimation, rep counting, and overlay rendering.
 """
 
 import logging
-import cv2
 from datetime import datetime
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from ..metrics.calories import estimate_calories
 from ..pose.mediapipe_estimator import MediaPipePoseEstimator
-from ..tracking.rep_counter import RepCounter
 from ..storage.db import SessionDatabase
 from ..storage.repo import SessionRepository
-from ..metrics.calories import estimate_calories
+from ..tracking.rep_counter import RepCounter
 from ..ui.overlay import OverlayRenderer
 
 logger = logging.getLogger(__name__)
@@ -25,6 +29,7 @@ class CameraLoop:
         user_weight_kg: float = 70.0,
         db_path: str = "activity_intelligence.db",
         target_fps: int = 30,
+        record_dir: str | None = None,
     ):
         """Initialize camera loop.
 
@@ -33,10 +38,13 @@ class CameraLoop:
             user_weight_kg: User weight in kg.
             db_path: Path to SQLite database.
             target_fps: Target FPS for processing.
+            record_dir: Folder to save the raw camera video in (None = do not record).
         """
         self.camera_index = camera_index
         self.user_weight_kg = user_weight_kg
         self.target_fps = target_fps
+        self.record_dir = Path(record_dir).expanduser() if record_dir else None
+        self._video_writer: cv2.VideoWriter | None = None
 
         # Initialize components
         self.pose_estimator = MediaPipePoseEstimator(model_complexity=1)
@@ -47,6 +55,7 @@ class CameraLoop:
         self.db = SessionDatabase(db_path)
         self.repo = SessionRepository(self.db)
         self.repo.save_session(self.rep_counter.session_id, user_weight_kg)
+        self._saved_rep_count = 0
 
         logger.info(
             f"CameraLoop initialized: "
@@ -76,9 +85,7 @@ class CameraLoop:
 
             frame_count = 0
 
-            logger.info(
-                "Camera loop started. Press 'q' to quit, 's' to save session."
-            )
+            logger.info("Camera loop started. Press 'q' to quit, 's' to save session.")
 
             while True:
                 ret, frame = cap.read()
@@ -92,6 +99,10 @@ class CameraLoop:
                     logger.info(f"Reached max frames limit: {max_frames}")
                     break
 
+                # Record before the overlay is drawn, so the session can be replayed
+                if self.record_dir:
+                    self._record_frame(frame)
+
                 # Estimate pose
                 pose_result = self.pose_estimator.estimate(frame)
 
@@ -99,8 +110,7 @@ class CameraLoop:
                 rep_count, feedback, state = self.rep_counter.process_frame(pose_result)
 
                 # Save new reps to database
-                for rep_event in self.rep_counter.rep_events:
-                    self.repo.save_rep(rep_event)
+                self._save_new_reps()
 
                 # Render overlay
                 frame_with_overlay = self.overlay_renderer.render(
@@ -122,10 +132,14 @@ class CameraLoop:
                 elif key == ord("r"):
                     logger.info("User pressed 'r', resetting counter")
                     self.rep_counter.reset()
+                    self._saved_rep_count = 0
                     self.repo.save_session(self.rep_counter.session_id, self.user_weight_kg)
 
         finally:
             cap.release()
+            if self._video_writer:
+                self._video_writer.release()
+                self._video_writer = None
             cv2.destroyAllWindows()
             self.repo.end_session(self.rep_counter.session_id)
             logger.info("Camera released and windows destroyed")
@@ -144,6 +158,29 @@ class CameraLoop:
         logger.info(f"Session summary: {summary}")
 
         return summary
+
+    def _record_frame(self, frame: np.ndarray) -> None:
+        """Append a raw frame to this run's video, creating the file on first use."""
+        if self.record_dir is None:
+            return
+        if self._video_writer is None:
+            self.record_dir.mkdir(parents=True, exist_ok=True)
+            path = self.record_dir / f"pushups-{datetime.now():%Y%m%d-%H%M%S}.mp4"
+            height, width = frame.shape[:2]
+            fourcc = cv2.VideoWriter.fourcc(*"mp4v")
+            self._video_writer = cv2.VideoWriter(
+                str(path), fourcc, float(self.target_fps), (width, height)
+            )
+            if not self._video_writer.isOpened():
+                raise RuntimeError(f"Could not create video file {path}")
+            logger.info(f"Recording camera video to {path}")
+        self._video_writer.write(frame)
+
+    def _save_new_reps(self) -> None:
+        """Persist reps completed since the last call, each exactly once."""
+        for rep_event in self.rep_counter.rep_events[self._saved_rep_count :]:
+            self.repo.save_rep(rep_event)
+            self._saved_rep_count += 1
 
     def close(self) -> None:
         """Clean up resources."""

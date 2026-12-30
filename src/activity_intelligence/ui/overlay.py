@@ -4,9 +4,11 @@ Renders rep count, posture feedback, FPS, and joint positions.
 Does not contain business logic—only rendering of pre-computed values.
 """
 
+from datetime import datetime
+
 import cv2
 import numpy as np
-from datetime import datetime
+
 from ..core.types import PoseResult, TrackingState
 
 # Colors (BGR for OpenCV)
@@ -46,8 +48,8 @@ class OverlayRenderer:
             draw_skeleton: Whether to draw pose skeleton.
         """
         self.draw_skeleton = draw_skeleton
-        self._fps_buffer = []
-        self._last_frame_time = None
+        self._fps_buffer: list[float] = []
+        self._last_frame_time: datetime | None = None
 
     def render(
         self,
@@ -90,9 +92,7 @@ class OverlayRenderer:
 
         # Draw feedback (below rep count)
         feedback_color = (
-            COLOR_FEEDBACK_GOOD
-            if state != TrackingState.POSTURE_ERROR
-            else COLOR_FEEDBACK_BAD
+            COLOR_FEEDBACK_GOOD if state != TrackingState.POSTURE_ERROR else COLOR_FEEDBACK_BAD
         )
         cv2.putText(
             frame_copy,
@@ -180,7 +180,7 @@ class OverlayRenderer:
             cv2.line(frame, pt_a, pt_b, COLOR_CONNECTION, 2)
 
         # Draw joints
-        for landmark_name, landmark in pose_result.landmarks.items():
+        for landmark in pose_result.landmarks.values():
             if landmark.confidence < 0.3:
                 continue
 

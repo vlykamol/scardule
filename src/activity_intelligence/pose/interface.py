@@ -1,7 +1,9 @@
 """Abstract interface for pose estimation."""
 
 from abc import ABC, abstractmethod
+
 import numpy as np
+
 from ..core.types import PoseResult
 
 

@@ -3,7 +3,7 @@
 Defines data classes for pose landmarks, tracking state, and rep events.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 
@@ -37,7 +37,7 @@ class Landmark:
 
     def __post_init__(self) -> None:
         """Validate landmark values.
-        
+
         Note: MediaPipe x,y coordinates are normalized to the frame but can extend
         beyond [0, 1] when body parts are outside the visible frame.
         We only validate confidence which must be in [0, 1].
@@ -53,14 +53,17 @@ class PoseResult:
     Attributes:
         frame_id: Sequential frame number.
         timestamp: Timestamp when frame was captured.
-        landmarks: Dictionary mapping joint names to Landmark objects.
+        landmarks: Joint names to image-normalized landmarks, for drawing. Their x, y
+            and z use different scales, so do not measure joint angles from them.
         confidence: Overall pose confidence (0.0 to 1.0).
+        world_landmarks: Joint names to 3D landmarks in meters, for measuring angles.
     """
 
     frame_id: int
     timestamp: datetime
     landmarks: dict[str, Landmark]
     confidence: float
+    world_landmarks: dict[str, Landmark] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Validate pose result."""
@@ -77,7 +80,7 @@ class RepEvent:
         session_id: ID of the session this rep belongs to.
         timestamp: When the rep was completed.
         duration_seconds: How long the rep took (lowering + rising).
-        max_depth: Maximum elbow angle during rep (0-180 degrees).
+        max_depth: Elbow angle at the deepest point of the rep (0-180 degrees, lower = deeper).
         posture_valid: Whether posture was correct throughout.
         feedback: Optional feedback string (e.g., "Good form!" or "Keep back straight").
     """

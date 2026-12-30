@@ -1,13 +1,13 @@
 """Unit tests for angle computation."""
 
-import pytest
 import math
+
 from activity_intelligence.core.types import Landmark
 from activity_intelligence.pose.angles import (
     compute_joint_angle,
     compute_left_elbow_angle,
-    compute_right_elbow_angle,
     compute_left_hip_angle,
+    compute_right_elbow_angle,
     compute_right_hip_angle,
 )
 

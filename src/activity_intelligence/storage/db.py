@@ -3,10 +3,10 @@
 Handles schema creation, migrations, and low-level database operations.
 """
 
-import sqlite3
 import logging
-from pathlib import Path
+import sqlite3
 from datetime import datetime
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +118,7 @@ class SessionDatabase:
             rep_number: Rep sequence number (1-based).
             timestamp: When rep was completed.
             duration_seconds: Rep duration.
-            max_depth: Maximum elbow angle during rep.
+            max_depth: Elbow angle at the deepest point of the rep (lower = deeper).
             posture_valid: Whether posture was valid.
             feedback: Feedback message.
         """

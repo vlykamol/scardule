@@ -3,7 +3,7 @@
 import argparse
 import logging
 import sys
-from pathlib import Path
+
 from .camera_loop import CameraLoop
 
 # Configure logging
@@ -57,7 +57,13 @@ def main():
         help="Maximum frames to process (0 = unlimited, default: 0)",
     )
     parser.add_argument(
-        "-v", "--verbose",
+        "--record",
+        metavar="DIR",
+        help="Save the raw camera video (no audio) in this folder (default: off)",
+    )
+    parser.add_argument(
+        "-v",
+        "--verbose",
         action="store_true",
         help="Enable verbose (DEBUG) logging",
     )
@@ -78,6 +84,7 @@ def main():
             user_weight_kg=args.weight,
             db_path=args.db,
             target_fps=args.fps,
+            record_dir=args.record,
         )
 
         try:
@@ -91,13 +98,9 @@ def main():
             print(f"Total Reps:             {summary.get('total_reps', 0)}")
             print(f"Valid Reps:             {summary.get('valid_reps', 0)}")
             print(
-                f"Total Duration:         "
-                f"{summary.get('total_duration_seconds', 0.0):.2f} seconds"
+                f"Total Duration:         {summary.get('total_duration_seconds', 0.0):.2f} seconds"
             )
-            print(
-                f"Average Rep Duration:   "
-                f"{summary.get('average_rep_duration', 0.0):.2f} seconds"
-            )
+            print(f"Average Rep Duration:   {summary.get('average_rep_duration', 0.0):.2f} seconds")
             print(f"Estimated Calories:     {summary.get('estimated_calories', 0.0):.2f} kcal")
             print("=" * 60 + "\n")
 

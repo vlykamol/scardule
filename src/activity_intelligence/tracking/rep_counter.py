@@ -1,10 +1,10 @@
 """Main rep counting orchestrator combining FSM and posture checks."""
 
 import logging
-from datetime import datetime
 import uuid
+
 from ..core.types import PoseResult, RepEvent, TrackingState
-from ..pose.angles import compute_left_elbow_angle, compute_right_elbow_angle
+from ..pose.angles import compute_elbow_angle
 from .fsm import PushUpFSM
 from .posture import PostureChecker
 
@@ -42,9 +42,7 @@ class RepCounter:
         """Get all completed rep events."""
         return self._rep_events.copy()
 
-    def process_frame(
-        self, pose_result: PoseResult
-    ) -> tuple[int, str, TrackingState]:
+    def process_frame(self, pose_result: PoseResult) -> tuple[int, str, TrackingState]:
         """Process one frame of pose data.
 
         Args:
@@ -58,23 +56,13 @@ class RepCounter:
         # Check posture
         posture_valid, posture_feedback = self.posture_checker.check(pose_result)
 
-        # Get elbow angles (use average or max to be robust)
-        left_elbow = compute_left_elbow_angle(pose_result.landmarks)
-        right_elbow = compute_right_elbow_angle(pose_result.landmarks)
-
-        # Use average of both elbows, fallback to either if one missing
-        if left_elbow > 0 and right_elbow > 0:
-            elbow_angle = (left_elbow + right_elbow) / 2.0
-        elif left_elbow > 0:
-            elbow_angle = left_elbow
-        elif right_elbow > 0:
-            elbow_angle = right_elbow
-        else:
-            elbow_angle = 0.0
+        elbow_angle = compute_elbow_angle(pose_result.world_landmarks)
 
         # Update FSM
-        prev_rep_count = self.fsm.rep_count
+        previous_state = self.fsm.state
         current_state, new_reps = self.fsm.update(elbow_angle, posture_valid)
+        if current_state == TrackingState.POSTURE_ERROR and previous_state != current_state:
+            logger.info(f"Tracking paused: {posture_feedback}")
 
         # If a rep was completed, create RepEvent
         if new_reps > 0:
@@ -120,11 +108,7 @@ class RepCounter:
             Dictionary with rep count, event list, and metadata.
         """
         total_duration = sum(e.duration_seconds for e in self._rep_events)
-        avg_duration = (
-            total_duration / len(self._rep_events)
-            if self._rep_events
-            else 0.0
-        )
+        avg_duration = total_duration / len(self._rep_events) if self._rep_events else 0.0
         valid_reps = sum(1 for e in self._rep_events if e.posture_valid)
 
         return {

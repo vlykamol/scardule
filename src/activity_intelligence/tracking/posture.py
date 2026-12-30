@@ -3,14 +3,8 @@
 Checks for common posture errors: sagging hips, bent back, etc.
 """
 
-import logging
 from ..core.types import PoseResult
-from ..pose.angles import (
-    compute_left_hip_angle,
-    compute_right_hip_angle,
-)
-
-logger = logging.getLogger(__name__)
+from ..pose.angles import compute_hip_angle
 
 # Hip angle thresholds (degrees)
 # For a straight body in a push-up, hip angle should be ~160-180 degrees
@@ -49,26 +43,8 @@ class PostureChecker:
         if not pose_result.landmarks:
             return False, "No pose detected."
 
-        feedback_parts = []
-
-        # Check hip angles (check both left and right, use most conservative)
-        left_hip = compute_left_hip_angle(pose_result.landmarks)
-        right_hip = compute_right_hip_angle(pose_result.landmarks)
-
-        if left_hip > 0 and right_hip > 0:
-            hip_angle = min(left_hip, right_hip)  # Use more conservative side
-            if hip_angle < self.hip_sagging_threshold:
-                feedback_parts.append(
-                    f"Hips sagging (angle: {hip_angle:.1f}°)—keep body straight."
-                )
-        elif (left_hip == 0 or right_hip == 0) and (left_hip + right_hip > 0):
-            # One side detected but not the other; log warning
-            logger.warning(
-                f"Incomplete hip detection: left={left_hip:.1f}, right={right_hip:.1f}"
-            )
-
-        # If we have feedback, posture is invalid
-        if feedback_parts:
-            return False, " ".join(feedback_parts)
+        hip_angle = compute_hip_angle(pose_result.world_landmarks)
+        if 0 < hip_angle < self.hip_sagging_threshold:
+            return False, f"Hips sagging (angle: {hip_angle:.1f}°)—keep body straight."
 
         return True, "Good form!"
