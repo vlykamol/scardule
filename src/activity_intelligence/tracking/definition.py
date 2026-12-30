@@ -136,7 +136,27 @@ class ExerciseDefinition:
     lost_seconds: float = 1.0
 
 
-def load_definition(path: str | Path) -> ExerciseDefinition:
+@dataclass(frozen=True)
+class HoldDefinition:
+    """A complete timed hold exercise (e.g., plank, wall sit)."""
+
+    name: str
+    display_name: str
+    met: float
+    measurements: Mapping[str, Measurement]
+    rules: tuple[FormRule, ...]
+    min_seconds: float = 1.0
+    grace_seconds: float = 0.5
+    end_seconds: float = 3.0
+    hint: str = "Hold steady!"
+    start_hint: str = ""
+    min_confidence: float = 0.5
+
+
+AnyDefinition = ExerciseDefinition | HoldDefinition
+
+
+def load_definition(path: str | Path) -> AnyDefinition:
     """Read and check an exercise file.
 
     Raises:
@@ -154,7 +174,7 @@ def load_definition(path: str | Path) -> ExerciseDefinition:
         raise DefinitionError(f"{path}: {error}") from error
 
 
-def parse_definition(data: Any) -> ExerciseDefinition:
+def parse_definition(data: Any) -> AnyDefinition:
     """Check exercise data, as read from a file, and build the definition."""
     top = _Section(data, "")
     name = top.text("name")
@@ -163,9 +183,16 @@ def parse_definition(data: Any) -> ExerciseDefinition:
             f"name: use small letters, digits and hyphens, like 'push-up'; got {name!r}"
         )
 
+    kind = top.text("kind", "reps")
+    if kind not in ("reps", "hold"):
+        raise DefinitionError(f"kind: must be 'reps' or 'hold'; got {kind!r}")
+
     measurements = {
         key: _parse_measurement(section) for key, section in top.sections("measurements")
     }
+    if kind == "hold":
+        return _parse_hold_definition(top, name, measurements)
+
     start = top.text("start")
     states = [_parse_state(key, sec, measurements) for key, sec in top.sections("states")]
     attempt = top.section("attempt", {})
@@ -190,6 +217,48 @@ def parse_definition(data: Any) -> ExerciseDefinition:
     if measurements[definition.depth].kind not in DEGREE_KINDS:
         raise DefinitionError("depth: must be an angle or tilt measurement")
     _check_rep_needs_movement(definition.states)
+    return definition
+
+
+def _parse_hold_definition(
+    top: "_Section",
+    name: str,
+    measurements: Mapping[str, Measurement],
+) -> HoldDefinition:
+    hold = top.section("hold")
+    raw_rules = hold.section_list("rules")
+    if not raw_rules:
+        raise hold.error("rules", "needs at least one rule")
+    rules = tuple(_parse_form_rule(s, measurements, prefix="hold.") for s in raw_rules)
+    for idx, rule in enumerate(rules, 1):
+        if any(limits.uses_change for limits in rule.pose.values()):
+            raise DefinitionError(
+                f"hold.rules[{idx}].pose: hold exercises have no start state, "
+                "so use min or max instead of min_change/max_change"
+            )
+    min_seconds = hold.number("min_seconds", 1.0, at_least=0)
+    grace_seconds = hold.number("grace_seconds", 0.5, at_least=0)
+    end_seconds = hold.number("end_seconds", 3.0, above=0)
+    if end_seconds < grace_seconds:
+        raise hold.error("end_seconds", "is below grace_seconds")
+    hint = hold.text("hint", "Hold steady!")
+    start_hint = hold.text("start_hint", f"Get into a {name} position to start")
+    hold.finish()
+
+    definition = HoldDefinition(
+        name=name,
+        display_name=top.text("display_name"),
+        met=top.number("met", above=0),
+        measurements=measurements,
+        rules=rules,
+        min_seconds=min_seconds,
+        grace_seconds=grace_seconds,
+        end_seconds=end_seconds,
+        hint=hint,
+        start_hint=start_hint,
+        min_confidence=top.number("min_confidence", 0.5, at_least=0, at_most=1),
+    )
+    top.finish()
     return definition
 
 
@@ -264,7 +333,11 @@ def _parse_state(name: str, section: "_Section", measurements: Mapping[str, Meas
     return state
 
 
-def _parse_form_rule(section: "_Section", measurements: Mapping[str, Measurement]) -> FormRule:
+def _parse_form_rule(
+    section: "_Section",
+    measurements: Mapping[str, Measurement],
+    prefix: str = "",
+) -> FormRule:
     pose = _parse_pose(section.section("pose"), measurements)
     if not pose:
         raise section.error("pose", "needs at least one measurement")
@@ -275,6 +348,7 @@ def _parse_form_rule(section: "_Section", measurements: Mapping[str, Measurement
         required=section.flag("required", True),
     )
     section.finish()
+    _ = prefix
     return rule
 
 

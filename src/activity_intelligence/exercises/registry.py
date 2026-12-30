@@ -4,10 +4,14 @@ import logging
 from pathlib import Path
 
 from ..core.types import ExerciseKind
-from ..metrics.calories import PLANK_MET
-from ..tracking.definition import DefinitionError, ExerciseDefinition, load_definition
+from ..tracking.definition import (
+    AnyDefinition,
+    DefinitionError,
+    HoldDefinition,
+    load_definition,
+)
 from .base import Exercise, ExerciseSpec
-from .plank import PlankExercise
+from .hold_exercise import HoldExercise
 from .state_exercise import StateExercise
 
 logger = logging.getLogger(__name__)
@@ -37,7 +41,7 @@ def load_exercise_folder(folder: str | Path) -> list[str]:
     if not paths:
         raise DefinitionError(f"{folder}: no .yaml exercise files found")
 
-    found: dict[str, tuple[Path, ExerciseDefinition]] = {}
+    found: dict[str, tuple[Path, AnyDefinition]] = {}
     for path in paths:
         definition = load_definition(path)
         if definition.name in found:
@@ -52,7 +56,17 @@ def load_exercise_folder(folder: str | Path) -> list[str]:
     return list(found)
 
 
-def _spec_from_definition(definition: ExerciseDefinition) -> ExerciseSpec:
+def _spec_from_definition(definition: AnyDefinition) -> ExerciseSpec:
+    if isinstance(definition, HoldDefinition):
+        return ExerciseSpec(
+            name=definition.name,
+            display_name=definition.display_name,
+            kind=ExerciseKind.HOLD,
+            met_value=definition.met,
+            factory=lambda session_id, weight: HoldExercise(
+                definition, session_id=session_id, user_weight_kg=weight
+            ),
+        )
     return ExerciseSpec(
         name=definition.name,
         display_name=definition.display_name,
@@ -88,15 +102,3 @@ def create_exercise(
 
 
 load_exercise_folder(BUILT_IN_FOLDER)
-
-register_exercise(
-    ExerciseSpec(
-        name=PlankExercise.name,
-        display_name=PlankExercise.display_name,
-        kind=ExerciseKind.HOLD,
-        met_value=PLANK_MET,
-        factory=lambda session_id, weight: PlankExercise(
-            session_id=session_id, user_weight_kg=weight
-        ),
-    )
-)

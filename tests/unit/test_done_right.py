@@ -6,7 +6,7 @@ import pytest
 
 from activity_intelligence.app.cli import format_session_summary
 from activity_intelligence.core.types import done_right_percent
-from activity_intelligence.exercises import PlankExercise
+from activity_intelligence.exercises import create_exercise
 
 from .test_plank import make_plank_pose
 from .test_rep_counting import PushUps
@@ -61,7 +61,7 @@ def test_other_movements_are_not_attempts(deepest, kwargs):
 
 def run_plank(*parts):
     """Run (seconds, pose options) parts at 10 frames per second."""
-    exercise = PlankExercise()
+    exercise = create_exercise("plank")
     frame = 0
     for seconds, kwargs in parts:
         for _ in range(seconds * 10):

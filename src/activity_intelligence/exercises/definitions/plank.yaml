@@ -1,0 +1,42 @@
+# Front plank (forearm and straight-arm). The file format is explained in docs/creating-exercises.md.
+name: plank
+display_name: Plank
+kind: hold
+met: 2.8  # 2024 Adult Compendium of Physical Activities: light effort calisthenics (plank)
+
+measurements:
+  body_tilt: {tilt: [shoulder, ankle]}
+  # How far the elbow sits below the shoulder as a fraction of shoulder-to-ankle length.
+  # Lying flat gives about 0.05, a low forearm plank about 0.18.
+  elbow_drop: {drop: [shoulder, elbow], relative_to: [shoulder, ankle]}
+  # Distance of the hip below (+) or above (-) the shoulder-to-ankle line.
+  # ~0.087 corresponds to roughly a 160-degree body angle.
+  body_sag: {line_offset: [shoulder, hip, ankle], relative_to: [shoulder, ankle]}
+  body: {angle: [shoulder, hip, ankle]}
+  knee: {angle: [hip, knee, ankle]}
+
+hold:
+  min_seconds: 1.0
+  grace_seconds: 0.5
+  end_seconds: 3.0
+  hint: Hold steady!
+  start_hint: Get into a plank position to start
+  rules:
+    - pose:
+        body_tilt: {max: 30}
+      message: Keep your body horizontal
+    - pose:
+        elbow_drop: {min: 0.10}
+      message: Place your elbows or wrists under your shoulders
+    - pose:
+        body_sag: {max: 0.087}
+      message: Lift your hips
+    - pose:
+        body_sag: {min: -0.087}
+      message: Lower your hips
+    - pose:
+        body: {min: 160}
+      message: Lift your hips
+    - pose:
+        knee: {min: 155}
+      message: Straighten your knees

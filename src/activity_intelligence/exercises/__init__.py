@@ -1,8 +1,8 @@
 """Selectable exercise interface and registry."""
 
 from .base import Exercise, ExerciseSpec
+from .hold_exercise import HoldExercise
 from .hold_timer import HoldState, HoldTimer
-from .plank import PlankExercise
 from .registry import (
     available_exercises,
     create_exercise,
@@ -15,9 +15,9 @@ from .state_exercise import StateExercise
 __all__ = [
     "Exercise",
     "ExerciseSpec",
+    "HoldExercise",
     "HoldState",
     "HoldTimer",
-    "PlankExercise",
     "StateExercise",
     "available_exercises",
     "create_exercise",

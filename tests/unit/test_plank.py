@@ -7,16 +7,19 @@ import numpy as np
 import pytest
 
 from activity_intelligence.core.types import Landmark, PoseResult
-from activity_intelligence.exercises import create_exercise
+from activity_intelligence.exercises import HoldExercise, create_exercise
 from activity_intelligence.exercises.hold_timer import HoldState
-from activity_intelligence.exercises.plank import (
-    MSG_ARMS_BELOW_SHOULDERS,
-    MSG_LIFT_HIPS,
-    MSG_LOWER_HIPS,
-    MSG_NOT_HORIZONTAL,
-    PlankExercise,
-)
 from activity_intelligence.pose.mediapipe_estimator import MediaPipePoseEstimator
+
+MSG_ARMS_BELOW_SHOULDERS = "Place your elbows or wrists under your shoulders"
+MSG_LIFT_HIPS = "Lift your hips"
+MSG_LOWER_HIPS = "Lower your hips"
+MSG_NOT_HORIZONTAL = "Keep your body horizontal"
+
+
+def PlankExercise(**kwargs):
+    """Build the built-in plank exercise loaded from definitions/plank.yaml."""
+    return create_exercise("plank", **kwargs)
 
 
 def make_plank_pose(
@@ -97,7 +100,8 @@ def make_plank_pose(
 
 def test_registry_creates_plank_exercise():
     ex = create_exercise("plank", user_weight_kg=70.0)
-    assert isinstance(ex, PlankExercise)
+    assert isinstance(ex, HoldExercise)
+    assert ex.name == "plank"
     assert ex.met_value == 2.8
 
 
