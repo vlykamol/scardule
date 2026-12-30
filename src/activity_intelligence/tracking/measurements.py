@@ -6,8 +6,8 @@ Each measurement is described by data, so an exercise file can define its own.
 import math
 from dataclasses import dataclass
 
+from ..core.geometry import body_tilt_degrees, clearer_side, compute_joint_angle
 from ..core.types import Landmark, PoseResult
-from ..pose.angles import _clearer_side, body_tilt_degrees, compute_joint_angle
 
 SIDES = ("left", "right")
 
@@ -57,7 +57,7 @@ class Measurement:
 
     def _auto_side(self, landmarks: dict[str, Landmark]) -> str:
         sideless = tuple(j for j in self.joints + self.relative_to if not is_one_sided(j))
-        return _clearer_side(landmarks, sideless) if sideless else "left"
+        return clearer_side(landmarks, sideless) if sideless else "left"
 
     def _measure_side(
         self, landmarks: dict[str, Landmark], side: str, aspect_ratio: float
