@@ -10,7 +10,7 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 class SessionDatabase:
@@ -44,10 +44,21 @@ class SessionDatabase:
                 started_at TIMESTAMP NOT NULL,
                 ended_at TIMESTAMP,
                 user_weight_kg REAL NOT NULL,
-                notes TEXT
+                notes TEXT,
+                exercise TEXT NOT NULL DEFAULT 'push-up'
             )
             """
         )
+
+        # Migrate existing sessions tables that predate the exercise column
+        session_columns = {
+            row["name"] for row in cursor.execute("PRAGMA table_info(sessions)").fetchall()
+        }
+        if "exercise" not in session_columns:
+            cursor.execute(
+                "ALTER TABLE sessions ADD COLUMN exercise TEXT NOT NULL DEFAULT 'push-up'"
+            )
+            logger.info("Migrated sessions table: added exercise column (default 'push-up')")
 
         # Create rep_events table
         cursor.execute(
@@ -66,11 +77,34 @@ class SessionDatabase:
             """
         )
 
+        # Create holds table for timed exercises (plank, side plank)
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS holds (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                hold_number INTEGER NOT NULL,
+                started_at TIMESTAMP NOT NULL,
+                duration_seconds REAL NOT NULL,
+                side TEXT,
+                posture_valid INTEGER NOT NULL,
+                feedback TEXT,
+                FOREIGN KEY (session_id) REFERENCES sessions(session_id)
+            )
+            """
+        )
+
         # Create indices for faster queries
         cursor.execute(
             """
             CREATE INDEX IF NOT EXISTS idx_rep_events_session_id
             ON rep_events(session_id)
+            """
+        )
+        cursor.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_holds_session_id
+            ON holds(session_id)
             """
         )
 
@@ -82,6 +116,7 @@ class SessionDatabase:
         session_id: str,
         user_weight_kg: float,
         notes: str = "",
+        exercise: str = "push-up",
     ) -> None:
         """Create a new session record.
 
@@ -89,17 +124,18 @@ class SessionDatabase:
             session_id: Unique session identifier.
             user_weight_kg: User weight in kg.
             notes: Optional session notes.
+            exercise: Exercise CLI name (default: "push-up").
         """
         cursor = self.connection.cursor()
         cursor.execute(
             """
-            INSERT INTO sessions (session_id, started_at, user_weight_kg, notes)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO sessions (session_id, started_at, user_weight_kg, notes, exercise)
+            VALUES (?, ?, ?, ?, ?)
             """,
-            (session_id, datetime.now(), user_weight_kg, notes),
+            (session_id, datetime.now(), user_weight_kg, notes, exercise),
         )
         self.connection.commit()
-        logger.debug(f"Created session: {session_id}")
+        logger.debug(f"Created session: {session_id} ({exercise})")
 
     def save_rep_event(
         self,
@@ -140,6 +176,62 @@ class SessionDatabase:
             ),
         )
         self.connection.commit()
+
+    def save_hold_event(
+        self,
+        session_id: str,
+        hold_number: int,
+        started_at: datetime,
+        duration_seconds: float,
+        posture_valid: bool,
+        side: str | None = None,
+        feedback: str = "",
+    ) -> None:
+        """Save a completed timed hold event.
+
+        Args:
+            session_id: Session ID this hold belongs to.
+            hold_number: Hold sequence number (1-based).
+            started_at: When the hold began.
+            duration_seconds: Duration held in good form (seconds).
+            posture_valid: Whether form criteria were satisfied.
+            side: Supporting side ("left", "right", or None).
+            feedback: Feedback message.
+        """
+        cursor = self.connection.cursor()
+        cursor.execute(
+            """
+            INSERT INTO holds
+            (session_id, hold_number, started_at, duration_seconds, side, posture_valid, feedback)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                session_id,
+                hold_number,
+                started_at,
+                duration_seconds,
+                side,
+                int(posture_valid),
+                feedback,
+            ),
+        )
+        self.connection.commit()
+
+    def get_hold_events(self, session_id: str) -> list[dict]:
+        """Retrieve all hold events for a session.
+
+        Args:
+            session_id: Session ID to query.
+
+        Returns:
+            List of hold event records as dicts.
+        """
+        cursor = self.connection.cursor()
+        cursor.execute(
+            "SELECT * FROM holds WHERE session_id = ? ORDER BY hold_number",
+            (session_id,),
+        )
+        return [dict(row) for row in cursor.fetchall()]
 
     def end_session(self, session_id: str) -> None:
         """Mark a session as ended.

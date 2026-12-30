@@ -19,6 +19,13 @@ class TrackingState(Enum):
     POSTURE_ERROR = "posture_error"  # Invalid posture detected
 
 
+class ExerciseKind(Enum):
+    """Supported categories of exercises."""
+
+    REPS = "reps"  # Counts discrete repetitions
+    HOLD = "hold"  # Counts seconds held in good form
+
+
 @dataclass
 class Landmark:
     """A single body keypoint with position and confidence.
@@ -101,3 +108,60 @@ class RepEvent:
             raise ValueError(f"max_depth must be in [0, 180], got {self.max_depth}")
         if self.duration_seconds < 0:
             raise ValueError(f"duration_seconds must be >= 0, got {self.duration_seconds}")
+
+
+@dataclass
+class HoldEvent:
+    """A completed timed hold (e.g., plank or side plank) with metadata.
+
+    Attributes:
+        hold_number: Sequence number of the hold (1-based).
+        session_id: ID of the session this hold belongs to.
+        started_at: When the hold began.
+        duration_seconds: Time held in good form (seconds).
+        posture_valid: Whether the hold met form criteria.
+        side: Supporting side for unilateral holds ("left", "right", or None).
+        feedback: Feedback message for the hold.
+    """
+
+    hold_number: int
+    session_id: str
+    started_at: datetime
+    duration_seconds: float
+    posture_valid: bool
+    side: str | None = None
+    feedback: str = "Good form!"
+
+    def __post_init__(self) -> None:
+        """Validate hold event."""
+        if self.hold_number < 1:
+            raise ValueError(f"hold_number must be >= 1, got {self.hold_number}")
+        if self.duration_seconds < 0:
+            raise ValueError(f"duration_seconds must be >= 0, got {self.duration_seconds}")
+        if self.side not in (None, "left", "right"):
+            raise ValueError(f"side must be 'left', 'right', or None, got {self.side!r}")
+
+
+@dataclass
+class ExerciseStatus:
+    """Per-frame output returned by every Exercise implementation.
+
+    Attributes:
+        state: Current exercise state name (e.g., "idle", "holding", "top").
+        progress: Numeric progress (rep count for rep-based, hold seconds for hold-based).
+        feedback: User-facing feedback message for this frame.
+        is_error: Whether feedback represents a posture/form error.
+        new_reps: RepEvents completed on this frame (empty for hold exercises).
+        new_holds: HoldEvents finalized on this frame (empty for rep exercises).
+        progress_label: Formatted primary readout for the overlay.
+        secondary_text: Optional extra readout (e.g., best hold or active side).
+    """
+
+    state: str
+    progress: float
+    feedback: str
+    is_error: bool = False
+    new_reps: list[RepEvent] = field(default_factory=list)
+    new_holds: list[HoldEvent] = field(default_factory=list)
+    progress_label: str = ""
+    secondary_text: str = ""

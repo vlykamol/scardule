@@ -57,16 +57,25 @@ class OverlayRenderer:
         pose_result: PoseResult,
         rep_count: int,
         feedback: str,
-        state: TrackingState,
+        state: TrackingState | str,
+        *,
+        exercise_name: str = "Push-up",
+        progress_label: str | None = None,
+        is_error: bool | None = None,
+        secondary_text: str = "",
     ) -> np.ndarray:
         """Render overlay on frame.
 
         Args:
             frame: BGR frame from OpenCV.
             pose_result: Pose estimation result.
-            rep_count: Current rep count.
+            rep_count: Current rep count (used when progress_label is None).
             feedback: Feedback message (from tracking module).
-            state: Current FSM state.
+            state: Current state (TrackingState enum or string).
+            exercise_name: Display name of the active exercise.
+            progress_label: Optional formatted progress string (e.g. "Hold: 12.3s").
+            is_error: Optional explicit error flag controlling feedback color.
+            secondary_text: Optional extra line of live info (e.g. best hold).
 
         Returns:
             Frame with overlay rendered.
@@ -78,26 +87,38 @@ class OverlayRenderer:
         if self.draw_skeleton and pose_result.landmarks:
             frame_copy = self._draw_skeleton(frame_copy, pose_result, width, height)
 
-        # Draw rep count (top-left, large)
-        rep_text = f"Reps: {rep_count}"
+        state_label = state.value if isinstance(state, TrackingState) else state
+        has_error = is_error if is_error is not None else (state == TrackingState.POSTURE_ERROR)
+
+        # Draw exercise name (top-left, small header)
         cv2.putText(
             frame_copy,
-            rep_text,
-            (20, 60),
+            exercise_name,
+            (20, 25),
             FONT,
-            1.5,
+            FONT_SCALE,
+            COLOR_TEXT,
+            THICKNESS,
+        )
+
+        # Draw progress readout (top-left, large)
+        primary_text = progress_label if progress_label is not None else f"Reps: {rep_count}"
+        cv2.putText(
+            frame_copy,
+            primary_text,
+            (20, 70),
+            FONT,
+            1.4,
             COLOR_REP_COUNT,
             3,
         )
 
-        # Draw feedback (below rep count)
-        feedback_color = (
-            COLOR_FEEDBACK_GOOD if state != TrackingState.POSTURE_ERROR else COLOR_FEEDBACK_BAD
-        )
+        # Draw feedback (below progress readout)
+        feedback_color = COLOR_FEEDBACK_BAD if has_error else COLOR_FEEDBACK_GOOD
         cv2.putText(
             frame_copy,
             feedback,
-            (20, 100),
+            (20, 110),
             FONT,
             FONT_SCALE,
             feedback_color,
@@ -105,7 +126,7 @@ class OverlayRenderer:
         )
 
         # Draw state (top-right)
-        state_text = f"State: {state.value}"
+        state_text = f"State: {state_label}"
         text_size = cv2.getTextSize(state_text, FONT, FONT_SCALE, THICKNESS)[0]
         cv2.putText(
             frame_copy,
@@ -135,12 +156,23 @@ class OverlayRenderer:
         cv2.putText(
             frame_copy,
             conf_text,
-            (20, 140),
+            (20, 145),
             FONT,
             0.5,
             COLOR_TEXT,
             1,
         )
+
+        if secondary_text:
+            cv2.putText(
+                frame_copy,
+                secondary_text,
+                (20, 175),
+                FONT,
+                FONT_SCALE,
+                COLOR_TEXT,
+                THICKNESS,
+            )
 
         return frame_copy
 
