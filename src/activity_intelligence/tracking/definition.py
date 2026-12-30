@@ -153,7 +153,11 @@ class HoldRule:
 
 @dataclass(frozen=True)
 class HoldDefinition:
-    """A complete timed hold exercise (e.g., plank, wall sit)."""
+    """A complete timed hold exercise (e.g., plank, wall sit).
+
+    With `per_side`, the left and right sides are timed as separate holds. The side is the
+    one whose shoulder is lower in the picture.
+    """
 
     name: str
     display_name: str
@@ -166,6 +170,7 @@ class HoldDefinition:
     hint: str = "Hold steady!"
     start_hint: str = ""
     min_confidence: float = 0.5
+    per_side: bool = False
 
 
 AnyDefinition = ExerciseDefinition | HoldDefinition
@@ -252,6 +257,7 @@ def _parse_hold_definition(
         raise hold.error("end_seconds", "is below grace_seconds")
     hint = hold.text("hint", "Hold steady!")
     start_hint = hold.text("start_hint", f"Get into a {name} position to start")
+    per_side = hold.flag("per_side", False)
     hold.finish()
 
     definition = HoldDefinition(
@@ -266,6 +272,7 @@ def _parse_hold_definition(
         hint=hint,
         start_hint=start_hint,
         min_confidence=top.number("min_confidence", 0.5, at_least=0, at_most=1),
+        per_side=per_side,
     )
     top.finish()
     return definition
@@ -287,8 +294,8 @@ def _parse_measurement(section: "_Section") -> Measurement:
         raise section.error("relative_to", "needs at least 2 joints")
 
     side = section.text("side", "auto")
-    if side not in ("auto", "average", *SIDES):
-        raise section.error("side", f"must be auto, left, right or average; got {side!r}")
+    if side not in ("auto", "average", "lower", *SIDES):
+        raise section.error("side", f"must be auto, left, right, average or lower; got {side!r}")
     measurement = Measurement(
         kind=kind,
         joints=joints,

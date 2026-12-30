@@ -1,0 +1,53 @@
+# Side plank (forearm and straight-arm), facing the camera. Each side is timed separately.
+# The file format is explained in docs/creating-exercises.md.
+name: side-plank
+display_name: Side plank
+kind: hold
+met: 2.8  # 2024 Adult Compendium of Physical Activities: light effort calisthenics (plank)
+
+measurements:
+  body_tilt: {tilt: [shoulder, ankle], min_visibility: 0.5}
+  # Height between the shoulders as a fraction of shoulder-to-ankle length; the sign says which
+  # is lower. A side plank gives about 0.24. A front plank seen from the side gives about 0.05
+  # and diagonal push-ups up to 0.12. Few side planks have been measured, so tune this first.
+  shoulder_stack: {drop: [right_shoulder, left_shoulder], relative_to: [shoulder, ankle], min_visibility: 0.5}
+  # The supporting arm is the one on the lower side
+  elbow_drop: {drop: [shoulder, elbow], relative_to: [shoulder, ankle], side: lower, min_visibility: 0.5}
+  # Height of the hip above (-) the elbow-to-ankle line. About 0 when the hips are on the floor.
+  hip_lift: {line_offset: [elbow, hip, ankle], relative_to: [shoulder, ankle], side: lower, min_visibility: 0.5}
+  body: {angle: [shoulder, hip, ankle], min_visibility: 0.5}
+  knee: {angle: [hip, knee, ankle], min_visibility: 0.5}
+
+hold:
+  per_side: true
+  min_seconds: 1.0
+  grace_seconds: 0.5
+  end_seconds: 3.0
+  hint: Hold steady!
+  start_hint: Get into a side plank, facing the camera
+  rules:
+    - pose:
+        body_tilt: {max: 40}
+      message: Get into a side plank, facing the camera
+    - pose:
+        shoulder_stack: {min: 0.15}
+      when:
+        shoulder_stack: {min: 0}
+      message: Stack your shoulders
+    - pose:
+        shoulder_stack: {max: -0.15}
+      when:
+        shoulder_stack: {max: 0}
+      message: Stack your shoulders
+    - pose:
+        elbow_drop: {min: 0.10}
+      message: Place your supporting elbow or hand under your shoulder
+    - pose:
+        hip_lift: {max: -0.05}
+      message: Lift your hips
+    - pose:
+        body: {min: 160}
+      message: Keep your body in a straight line
+    - pose:
+        knee: {min: 155}
+      message: Straighten your knees
