@@ -137,6 +137,21 @@ class ExerciseDefinition:
 
 
 @dataclass(frozen=True)
+class HoldRule:
+    """One rule that must stay true during a timed hold.
+
+    Attributes:
+        pose: Limits that must all hold.
+        message: Tip shown when they do not.
+        when: Optional guard limits; when set, this rule applies only if all match.
+    """
+
+    pose: Pose
+    message: str
+    when: Pose = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class HoldDefinition:
     """A complete timed hold exercise (e.g., plank, wall sit)."""
 
@@ -144,7 +159,7 @@ class HoldDefinition:
     display_name: str
     met: float
     measurements: Mapping[str, Measurement]
-    rules: tuple[FormRule, ...]
+    rules: tuple[HoldRule, ...]
     min_seconds: float = 1.0
     grace_seconds: float = 0.5
     end_seconds: float = 3.0
@@ -229,13 +244,7 @@ def _parse_hold_definition(
     raw_rules = hold.section_list("rules")
     if not raw_rules:
         raise hold.error("rules", "needs at least one rule")
-    rules = tuple(_parse_form_rule(s, measurements, prefix="hold.") for s in raw_rules)
-    for idx, rule in enumerate(rules, 1):
-        if any(limits.uses_change for limits in rule.pose.values()):
-            raise DefinitionError(
-                f"hold.rules[{idx}].pose: hold exercises have no start state, "
-                "so use min or max instead of min_change/max_change"
-            )
+    rules = tuple(_parse_hold_rule(s, measurements) for s in raw_rules)
     min_seconds = hold.number("min_seconds", 1.0, at_least=0)
     grace_seconds = hold.number("grace_seconds", 0.5, at_least=0)
     end_seconds = hold.number("end_seconds", 3.0, above=0)
@@ -333,11 +342,7 @@ def _parse_state(name: str, section: "_Section", measurements: Mapping[str, Meas
     return state
 
 
-def _parse_form_rule(
-    section: "_Section",
-    measurements: Mapping[str, Measurement],
-    prefix: str = "",
-) -> FormRule:
+def _parse_form_rule(section: "_Section", measurements: Mapping[str, Measurement]) -> FormRule:
     pose = _parse_pose(section.section("pose"), measurements)
     if not pose:
         raise section.error("pose", "needs at least one measurement")
@@ -348,7 +353,22 @@ def _parse_form_rule(
         required=section.flag("required", True),
     )
     section.finish()
-    _ = prefix
+    return rule
+
+
+def _parse_hold_rule(section: "_Section", measurements: Mapping[str, Measurement]) -> HoldRule:
+    pose = _parse_pose(section.section("pose"), measurements)
+    if not pose:
+        raise section.error("pose", "needs at least one measurement")
+    when = _parse_pose(section.section("when", {}), measurements)
+    for field_name, group in (("pose", pose), ("when", when)):
+        if any(limits.uses_change for limits in group.values()):
+            raise section.error(
+                field_name,
+                "hold exercises have no start state, so use min or max instead of min_change/max_change",
+            )
+    rule = HoldRule(pose=pose, message=section.text("message"), when=when)
+    section.finish()
     return rule
 
 
@@ -509,7 +529,8 @@ class _Section:
         value = self._get(key, [])
         if not isinstance(value, list):
             raise self.error(key, f"must be a list, got {value!r}")
-        return [_Section(item, f"{key}[{number}]") for number, item in enumerate(value, 1)]
+        base = f"{self._path}.{key}" if self._path else key
+        return [_Section(item, f"{base}[{number}]") for number, item in enumerate(value, 1)]
 
 
 class _StrictLoader(yaml.SafeLoader):

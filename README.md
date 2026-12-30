@@ -226,7 +226,7 @@ Rep counting orchestration:
 Selectable exercises:
 - `definitions/`: One `.yaml` file per rep-based exercise
 - `state_exercise.py`: Runs any of those files
-- `plank.py`, `hold_timer.py`: Timed holds
+- `hold_exercise.py`, `hold_timer.py`: Timed holds loaded from YAML (`definitions/plank.yaml`)
 - `registry.py`: Finds an exercise by name
 
 ### `metrics/`

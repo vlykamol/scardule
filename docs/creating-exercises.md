@@ -172,7 +172,7 @@ Set `kind: hold` to describe an isometric hold such as a plank or wall sit. The 
 | Setting | Needed | Meaning |
 |---|---|---|
 | `kind` | yes | `hold` (omitting `kind` defaults to `reps`) |
-| `hold.rules` | yes | List of `{pose, message}` rules checked in order; the first failing rule supplies the live tip |
+| `hold.rules` | yes | List of `{pose, message}` rules (with optional `when` guard limits) checked in order; the first failing rule supplies the live tip |
 | `hold.min_seconds` | no | Seconds of good form before the hold begins (1.0) |
 | `hold.grace_seconds` | no | Ignore breaks shorter than this (0.5) |
 | `hold.end_seconds` | no | End the hold after this much broken form or lost pose (3.0) |

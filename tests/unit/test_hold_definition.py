@@ -104,8 +104,20 @@ def test_wall_sit_works_from_file_only(isolated_registry, tmp_path):  # noqa: F8
         (lambda d: d["hold"].update(end_seconds=0.2), "hold.end_seconds: is below grace_seconds"),
         (lambda d: d["hold"].update(unknown=1), r"unknown setting\(s\): unknown"),
         (
+            lambda d: d["hold"]["rules"][0].update(grace_seconds=0.5),
+            r"hold\.rules\[1\]: unknown setting\(s\): grace_seconds",
+        ),
+        (
+            lambda d: d["hold"]["rules"][0].update(required=False),
+            r"hold\.rules\[1\]: unknown setting\(s\): required",
+        ),
+        (
             lambda d: d["hold"]["rules"][0]["pose"]["back"].update(min_change=5),
-            "no start state",
+            r"hold\.rules\[1\]\.pose:.*no start state",
+        ),
+        (
+            lambda d: d["hold"]["rules"][0].update(when={"back": {"min_change": 5}}),
+            r"hold\.rules\[1\]\.when:.*no start state",
         ),
     ],
 )
@@ -116,6 +128,44 @@ def test_bad_hold_file_names_file_and_setting(tmp_path, mutate, expected):
     path.write_text(yaml.safe_dump(data), encoding="utf-8")
     with pytest.raises(DefinitionError, match=f"bad-hold\\.yaml:.*{expected}"):
         load_definition(path)
+
+
+@pytest.mark.parametrize("joint", ["ankle", "hip"])
+def test_plank_reports_low_confidence_for_unclear_joints(joint):
+    """Unclear ankles or hips must not be judged as valid or bad form."""
+    from .test_plank import make_plank_pose
+
+    pose = make_plank_pose(1, datetime(2026, 1, 1))
+    for side in ("left", "right"):
+        pose.landmarks[f"{side}_{joint}"].confidence = 0.05
+        pose.world_landmarks[f"{side}_{joint}"].confidence = 0.05
+    is_valid, feedback = create_exercise("plank").check_form(pose)
+    assert is_valid is False
+    assert "Low pose confidence" in feedback
+
+
+@pytest.mark.parametrize("hip_offset_y", [-0.02, -0.04])
+def test_plank_slight_pike_below_160_says_lower_hips(hip_offset_y):
+    """Body angle < 160° with hip slightly above the line must say 'Lower your hips'."""
+    from .test_plank import make_plank_pose
+
+    pose = make_plank_pose(1, datetime(2026, 1, 1), hip_offset_y=hip_offset_y)
+    # Force world hip angle to ~150° while keeping image hip slightly above line (within ±0.087).
+    for side in ("left", "right"):
+        pose.world_landmarks[f"{side}_hip"].y = -0.15
+    is_valid, feedback = create_exercise("plank").check_form(pose)
+    assert (is_valid, feedback) == (False, "Lower your hips")
+
+
+def test_plank_slight_sag_below_160_says_lift_hips():
+    """Body angle < 160° with hip slightly below the line must say 'Lift your hips'."""
+    from .test_plank import make_plank_pose
+
+    pose = make_plank_pose(1, datetime(2026, 1, 1), hip_offset_y=0.02)
+    for side in ("left", "right"):
+        pose.world_landmarks[f"{side}_hip"].y = 0.15
+    is_valid, feedback = create_exercise("plank").check_form(pose)
+    assert (is_valid, feedback) == (False, "Lift your hips")
 
 
 def test_hold_example_in_guide_parses():

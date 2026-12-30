@@ -65,6 +65,16 @@ class HoldExercise(Exercise):
         }
 
         for rule in self.definition.rules:
+            when_matches = True
+            for name, limits in rule.when.items():
+                value = values.get(name)
+                if value is None:
+                    return False, MSG_LOW_CONFIDENCE
+                if not limits.allows(value, None):
+                    when_matches = False
+                    break
+            if not when_matches:
+                continue
             for name, limits in rule.pose.items():
                 value = values.get(name)
                 if value is None:
