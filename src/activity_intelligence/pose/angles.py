@@ -193,3 +193,37 @@ def compute_hip_angle(landmarks: dict[str, Landmark]) -> float:
     if _clearer_side(landmarks, ("shoulder", "hip", "knee")) == "left":
         return compute_left_hip_angle(landmarks)
     return compute_right_hip_angle(landmarks)
+
+
+def compute_body_angle(landmarks: dict[str, Landmark]) -> float:
+    """Compute the shoulder-hip-ankle angle of the more clearly visible side.
+
+    Returns:
+        Angle in degrees (180 = straight body), or 0.0 if landmarks are missing.
+    """
+    side = _clearer_side(landmarks, ("shoulder", "hip", "ankle"))
+    try:
+        return compute_joint_angle(
+            landmarks[f"{side}_shoulder"],
+            landmarks[f"{side}_hip"],
+            landmarks[f"{side}_ankle"],
+        )
+    except KeyError:
+        return 0.0
+
+
+def compute_knee_angle(landmarks: dict[str, Landmark]) -> float:
+    """Compute the hip-knee-ankle angle of the more clearly visible side.
+
+    Returns:
+        Angle in degrees (180 = straight leg), or 0.0 if landmarks are missing.
+    """
+    side = _clearer_side(landmarks, ("hip", "knee", "ankle"))
+    try:
+        return compute_joint_angle(
+            landmarks[f"{side}_hip"],
+            landmarks[f"{side}_knee"],
+            landmarks[f"{side}_ankle"],
+        )
+    except KeyError:
+        return 0.0

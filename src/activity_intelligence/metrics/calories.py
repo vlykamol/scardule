@@ -17,6 +17,10 @@ logger = logging.getLogger(__name__)
 # Source: https://health.gov/sites/default/files/2019-09/paguide508.pdf
 PUSHUP_MET = 8.0
 
+# 2024 Adult Compendium of Physical Activities: light effort calisthenics (plank) = 2.8 METs
+# (Issue #4 started at 3.8 for moderate calisthenics; confirmed as 2.8 for plank specifically.)
+PLANK_MET = 2.8
+
 
 def estimate_calories(
     weight_kg: float,

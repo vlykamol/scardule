@@ -95,6 +95,7 @@ class MediaPipePoseEstimator(PoseEstimator):
             landmarks=landmarks,
             confidence=overall_confidence,
             world_landmarks=world_landmarks,
+            aspect_ratio=frame.shape[1] / frame.shape[0],
         )
 
     @staticmethod
