@@ -1,5 +1,6 @@
 """Unit tests for fault tolerance in CameraLoop (#15)."""
 
+import sqlite3
 import time
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -451,3 +452,33 @@ def test_opencv_recorder_detects_low_disk_space_and_corrupt_close(monkeypatch, t
     rec2._frames_written = 10
     with pytest.raises(OSError, match="could not be read back"):
         rec2.close()
+
+
+def test_saves_retried_while_another_program_reads_are_stored_once(tmp_path):
+    """A reader lets the insert through but blocks the commit, so the insert must be undone."""
+    db_path = tmp_path / "read.db"
+    now = datetime(2026, 1, 1)
+    with SessionDatabase(db_path) as db:
+        saves = [
+            lambda: db.create_session("s1", 70.0),
+            lambda: db.save_rep_event("s1", 1, now, 1.5, 80.0, True),
+            lambda: db.save_hold_event("s1", 1, now, 30.0, True),
+            lambda: db.end_session("s1"),
+        ]
+        reader = sqlite3.connect(db_path)
+        try:
+            for save in saves:
+                reader.execute("BEGIN")
+                reader.execute("SELECT COUNT(*) FROM sessions").fetchone()
+                for _ in range(2):
+                    with pytest.raises(sqlite3.OperationalError, match="locked"):
+                        save()
+                reader.rollback()
+                save()
+        finally:
+            reader.close()
+
+        assert len(db.get_rep_events("s1")) == 1
+        assert len(db.get_hold_events("s1")) == 1
+        session = db.get_session("s1")
+        assert session is not None and session["ended_at"] is not None

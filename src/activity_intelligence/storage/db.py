@@ -109,8 +109,20 @@ class SessionDatabase:
             """
         )
 
-        self.connection.commit()
+        self._commit()
         logger.info(f"Database schema initialized at {self.db_path}")
+
+    def _commit(self) -> None:
+        """Commit, or undo the change if that fails.
+
+        A program reading the database can block the commit but not the insert before it.
+        Left in place, that insert would be stored as well as the one from the retry.
+        """
+        try:
+            self.connection.commit()
+        except sqlite3.Error:
+            self.connection.rollback()
+            raise
 
     def create_session(
         self,
@@ -135,7 +147,7 @@ class SessionDatabase:
             """,
             (session_id, datetime.now(), user_weight_kg, notes, exercise),
         )
-        self.connection.commit()
+        self._commit()
         logger.debug(f"Created session: {session_id} ({exercise})")
 
     def save_rep_event(
@@ -176,7 +188,7 @@ class SessionDatabase:
                 feedback,
             ),
         )
-        self.connection.commit()
+        self._commit()
 
     def save_hold_event(
         self,
@@ -216,7 +228,7 @@ class SessionDatabase:
                 feedback,
             ),
         )
-        self.connection.commit()
+        self._commit()
 
     def get_hold_events(self, session_id: str) -> list[dict]:
         """Retrieve all hold events for a session.
@@ -247,7 +259,7 @@ class SessionDatabase:
             """,
             (datetime.now(), session_id),
         )
-        self.connection.commit()
+        self._commit()
         logger.debug(f"Ended session: {session_id}")
 
     def get_session(self, session_id: str) -> dict | None:
