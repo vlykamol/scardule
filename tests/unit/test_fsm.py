@@ -1,8 +1,7 @@
 """Unit tests for push-up FSM."""
 
-import pytest
-from activity_intelligence.tracking.fsm import PushUpFSM
 from activity_intelligence.core.types import TrackingState
+from activity_intelligence.tracking.fsm import PushUpFSM
 
 
 class TestPushUpFSM:
@@ -98,10 +97,10 @@ class TestPushUpFSM:
     def test_rep_metadata(self):
         """Test rep metadata tracking."""
         fsm = PushUpFSM()
-        
+
         fsm.update(170.0, True)  # Start from TOP
         fsm.update(110.0, True)  # LOWERING
-        
+
         metadata = fsm.get_rep_metadata()
         assert metadata["current_rep_start"] is not None
         assert metadata["duration_seconds"] >= 0.0
@@ -110,12 +109,12 @@ class TestPushUpFSM:
     def test_no_premature_rep_completion(self):
         """Test that rep doesn't complete with incomplete motion."""
         fsm = PushUpFSM()
-        
+
         # Lower slightly but don't reach bottom
         fsm.update(110.0, True)
         assert fsm.state == TrackingState.LOWERING
         assert fsm.rep_count == 0
-        
+
         # Go back to top without completing bottom
         fsm.update(170.0, True)
         assert fsm.rep_count == 0  # No rep counted
@@ -123,15 +122,15 @@ class TestPushUpFSM:
     def test_hysteresis_prevents_flickering(self):
         """Test that threshold hysteresis prevents state flickering."""
         fsm = PushUpFSM()
-        
+
         # Move to LOWERING
         fsm.update(110.0, True)
         assert fsm.state == TrackingState.LOWERING
-        
+
         # Fluctuate around transition threshold
         fsm.update(121.0, True)  # Just above TRANSITION_THRESHOLD
         assert fsm.state == TrackingState.LOWERING  # Should stay
-        
+
         fsm.update(119.0, True)  # Just below
         assert fsm.state == TrackingState.LOWERING  # Should still be lowering until BOTTOM
 

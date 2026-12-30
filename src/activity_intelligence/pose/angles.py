@@ -5,6 +5,7 @@ Pure functions to compute joint angles from 3D landmarks.
 
 import math
 from typing import NamedTuple
+
 from ..core.types import Landmark
 
 
@@ -36,9 +37,7 @@ def vector_magnitude(v: Vector3) -> float:
     return math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
 
 
-def compute_joint_angle(
-    landmark_a: Landmark, landmark_b: Landmark, landmark_c: Landmark
-) -> float:
+def compute_joint_angle(landmark_a: Landmark, landmark_b: Landmark, landmark_c: Landmark) -> float:
     """Compute angle at joint B formed by points A-B-C.
 
     Uses law of cosines: angle = arccos((BA · BC) / (|BA| * |BC|)).

@@ -1,8 +1,8 @@
 """Main rep counting orchestrator combining FSM and posture checks."""
 
 import logging
-from datetime import datetime
 import uuid
+
 from ..core.types import PoseResult, RepEvent, TrackingState
 from ..pose.angles import compute_left_elbow_angle, compute_right_elbow_angle
 from .fsm import PushUpFSM
@@ -42,9 +42,7 @@ class RepCounter:
         """Get all completed rep events."""
         return self._rep_events.copy()
 
-    def process_frame(
-        self, pose_result: PoseResult
-    ) -> tuple[int, str, TrackingState]:
+    def process_frame(self, pose_result: PoseResult) -> tuple[int, str, TrackingState]:
         """Process one frame of pose data.
 
         Args:
@@ -73,7 +71,6 @@ class RepCounter:
             elbow_angle = 0.0
 
         # Update FSM
-        prev_rep_count = self.fsm.rep_count
         current_state, new_reps = self.fsm.update(elbow_angle, posture_valid)
 
         # If a rep was completed, create RepEvent
@@ -120,11 +117,7 @@ class RepCounter:
             Dictionary with rep count, event list, and metadata.
         """
         total_duration = sum(e.duration_seconds for e in self._rep_events)
-        avg_duration = (
-            total_duration / len(self._rep_events)
-            if self._rep_events
-            else 0.0
-        )
+        avg_duration = total_duration / len(self._rep_events) if self._rep_events else 0.0
         valid_reps = sum(1 for e in self._rep_events if e.posture_valid)
 
         return {

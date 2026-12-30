@@ -1,7 +1,9 @@
 """Pytest configuration and shared fixtures."""
 
-import pytest
 from datetime import datetime
+
+import pytest
+
 from activity_intelligence.core.types import Landmark, PoseResult
 
 

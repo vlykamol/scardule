@@ -4,13 +4,14 @@ Orchestrates pose estimation, rep counting, and overlay rendering.
 """
 
 import logging
+
 import cv2
-from datetime import datetime
+
+from ..metrics.calories import estimate_calories
 from ..pose.mediapipe_estimator import MediaPipePoseEstimator
-from ..tracking.rep_counter import RepCounter
 from ..storage.db import SessionDatabase
 from ..storage.repo import SessionRepository
-from ..metrics.calories import estimate_calories
+from ..tracking.rep_counter import RepCounter
 from ..ui.overlay import OverlayRenderer
 
 logger = logging.getLogger(__name__)
@@ -77,9 +78,7 @@ class CameraLoop:
 
             frame_count = 0
 
-            logger.info(
-                "Camera loop started. Press 'q' to quit, 's' to save session."
-            )
+            logger.info("Camera loop started. Press 'q' to quit, 's' to save session.")
 
             while True:
                 ret, frame = cap.read()

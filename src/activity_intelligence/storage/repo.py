@@ -4,7 +4,7 @@ Provides high-level interface to database operations.
 """
 
 import logging
-from datetime import datetime
+
 from ..core.types import RepEvent
 from .db import SessionDatabase
 

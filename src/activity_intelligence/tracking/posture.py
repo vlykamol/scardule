@@ -4,6 +4,7 @@ Checks for common posture errors: sagging hips, bent back, etc.
 """
 
 import logging
+
 from ..core.types import PoseResult
 from ..pose.angles import (
     compute_left_hip_angle,
@@ -58,14 +59,10 @@ class PostureChecker:
         if left_hip > 0 and right_hip > 0:
             hip_angle = min(left_hip, right_hip)  # Use more conservative side
             if hip_angle < self.hip_sagging_threshold:
-                feedback_parts.append(
-                    f"Hips sagging (angle: {hip_angle:.1f}°)—keep body straight."
-                )
+                feedback_parts.append(f"Hips sagging (angle: {hip_angle:.1f}°)—keep body straight.")
         elif (left_hip == 0 or right_hip == 0) and (left_hip + right_hip > 0):
             # One side detected but not the other; log warning
-            logger.warning(
-                f"Incomplete hip detection: left={left_hip:.1f}, right={right_hip:.1f}"
-            )
+            logger.warning(f"Incomplete hip detection: left={left_hip:.1f}, right={right_hip:.1f}")
 
         # If we have feedback, posture is invalid
         if feedback_parts:

@@ -5,6 +5,7 @@ Tracks state transitions based on elbow angle to count complete reps.
 
 import logging
 from datetime import datetime
+
 from ..core.types import TrackingState
 
 logger = logging.getLogger(__name__)
@@ -66,8 +67,6 @@ class PushUpFSM:
         Returns:
             Tuple of (current_state, completed_reps_this_frame).
         """
-        completed_reps_this_frame = 0
-
         # Handle posture errors
         if not posture_valid and self._state != TrackingState.POSTURE_ERROR:
             logger.info("Posture error detected, entering POSTURE_ERROR state")
@@ -85,8 +84,20 @@ class PushUpFSM:
         if elbow_angle <= 0.0:
             return self._state, 0
 
-        # Main state machine logic
-        if self._state == TrackingState.IDLE:
+        completed_reps_this_frame = self._advance(elbow_angle)
+        self._last_elbow_angle = elbow_angle
+        return self._state, completed_reps_this_frame
+
+    def _advance(self, elbow_angle: float) -> int:
+        """Apply one valid elbow angle to the state machine.
+
+        Args:
+            elbow_angle: Detected elbow angle in degrees (180 = straight arm).
+
+        Returns:
+            Number of reps completed by this frame (0 or 1).
+        """
+        if self._state in (TrackingState.IDLE, TrackingState.TOP):
             # Wait for user to start lowering (elbow angle decreasing)
             if elbow_angle < ELBOW_TRANSITION_THRESHOLD:
                 logger.debug("Starting rep: entering LOWERING state")
@@ -116,18 +127,9 @@ class PushUpFSM:
                 logger.debug("Rep complete: entering TOP state, incrementing count")
                 self.set_state(TrackingState.TOP)
                 self._rep_count += 1
-                completed_reps_this_frame = 1
+                return 1
 
-        elif self._state == TrackingState.TOP:
-            # Rep completed; wait for next rep to start
-            if elbow_angle < ELBOW_TRANSITION_THRESHOLD:
-                logger.debug("Starting next rep: re-entering LOWERING state")
-                self.set_state(TrackingState.LOWERING)
-                self._current_rep_start = datetime.now()
-                self._current_rep_max_depth = elbow_angle
-
-        self._last_elbow_angle = elbow_angle
-        return self._state, completed_reps_this_frame
+        return 0
 
     def get_rep_metadata(self) -> dict:
         """Get metadata about the current/last rep.

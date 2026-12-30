@@ -65,7 +65,7 @@ jobs:
         with:
           python-version: '3.10'
       - name: Install dependencies
-        run: pip install bandit pip-audit
+        run: pip install --upgrade pip setuptools bandit pip-audit
       - name: Bandit security scan
         run: bandit -r src/ -ll || true
       - name: pip-audit dependency check

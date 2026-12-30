@@ -37,7 +37,7 @@ class Landmark:
 
     def __post_init__(self) -> None:
         """Validate landmark values.
-        
+
         Note: MediaPipe x,y coordinates are normalized to the frame but can extend
         beyond [0, 1] when body parts are outside the visible frame.
         We only validate confidence which must be in [0, 1].

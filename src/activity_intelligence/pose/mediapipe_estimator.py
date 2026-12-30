@@ -1,9 +1,11 @@
 """MediaPipe-based pose estimation implementation."""
 
-from datetime import datetime
 import logging
-import numpy as np
+from datetime import datetime
+
 import mediapipe as mp
+import numpy as np
+
 from ..core.types import Landmark, PoseResult
 from .interface import PoseEstimator
 
@@ -86,13 +88,10 @@ class MediaPipePoseEstimator(PoseEstimator):
                 landmarks[name] = landmark
                 confidences.append(float(mp_landmark.visibility))
 
-            overall_confidence = (
-                sum(confidences) / len(confidences) if confidences else 0.0
-            )
+            overall_confidence = sum(confidences) / len(confidences) if confidences else 0.0
         else:
             logger.warning(
-                f"Frame {self._frame_count}: No pose detected. "
-                f"Ensure person is clearly visible."
+                f"Frame {self._frame_count}: No pose detected. Ensure person is clearly visible."
             )
             overall_confidence = 0.0
 
