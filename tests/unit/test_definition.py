@@ -236,7 +236,7 @@ def test_command_line_loads_your_own_exercises(isolated_registry, monkeypatch, t
         def close(self):
             pass
 
-    monkeypatch.setattr(cli, "CameraLoop", FakeLoop)
+    monkeypatch.setattr(cli, "build_camera_loop", FakeLoop)
     args = ["prog", "--camera", "--exercise-dir", str(tmp_path), "--exercise", "curl"]
     monkeypatch.setattr("sys.argv", args)
     cli.main()

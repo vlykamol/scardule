@@ -171,45 +171,72 @@ def test_squats(deepest, lowest_back, reps, missed):
     assert (summary["total_reps"], summary["missed"]) == (reps, missed)
 
 
-def test_camera_loop_saves_each_rep_once(monkeypatch, tmp_path):
+class _FakeFrameSource:
+    def open(self):
+        return True
+
+    def read(self):
+        return True, np.zeros((72, 128, 3), dtype=np.uint8)
+
+    def close(self):
+        pass
+
+
+class _FakeOverlay:
+    def render(self, frame, *args, **kwargs):
+        return frame
+
+
+class _FakeDisplay:
+    def __init__(self, keys=None):
+        self._keys = iter(keys) if keys is not None else None
+
+    def show(self, title, frame):
+        pass
+
+    def poll_key(self):
+        return (next(self._keys) & 0xFF) if self._keys is not None else 0xFF
+
+    def close(self):
+        pass
+
+
+class _FakeRecorder:
+    def __init__(self):
+        self.frames: list[np.ndarray] = []
+
+    def write(self, frame):
+        self.frames.append(frame)
+
+    def close(self):
+        pass
+
+
+def test_camera_loop_saves_each_rep_once(tmp_path):
     """Reps are stored once each after a mid-run reset, and every frame is recorded."""
+    from activity_intelligence.storage.db import SessionDatabase
+    from activity_intelligence.storage.repo import SessionRepository
+
     frames_per_set = len(push_up_angles(90, reps=3))
     times = iter(datetime(2026, 1, 1) + i * FRAME for i in range(1000))
     angles = iter(push_up_angles(90, reps=6))
+    keys = [-1] * (frames_per_set - 1) + [ord("r")] + [-1] * frames_per_set
+    recorder = _FakeRecorder()
 
     class FakeEstimator:
-        def __init__(self, **kwargs):
-            pass
-
         def estimate(self, frame):
             return push_up_pose(next(angles), next(times))
 
-    class FakeCapture:
-        def __init__(self, index):
-            pass
-
-        def isOpened(self):
-            return True
-
-        def set(self, prop, value):
-            return True
-
-        def read(self):
-            return True, np.zeros((72, 128, 3), dtype=np.uint8)
-
-        def release(self):
-            pass
-
-    # Press 'r' (reset) after the first set of three, nothing otherwise
-    keys = iter([-1] * (frames_per_set - 1) + [ord("r")] + [-1] * frames_per_set)
-    monkeypatch.setattr(camera_loop_module, "MediaPipePoseEstimator", FakeEstimator)
-    monkeypatch.setattr(camera_loop_module.cv2, "VideoCapture", FakeCapture)
-    monkeypatch.setattr(camera_loop_module.cv2, "imshow", lambda *args: None)
-    monkeypatch.setattr(camera_loop_module.cv2, "waitKey", lambda delay: next(keys))
-    monkeypatch.setattr(camera_loop_module.cv2, "destroyAllWindows", lambda: None)
-
+    db = SessionDatabase(tmp_path / "test.db")
+    store = SessionRepository(db)
     loop = camera_loop_module.CameraLoop(
-        db_path=str(tmp_path / "test.db"), record_dir=str(tmp_path)
+        frame_source=_FakeFrameSource(),
+        pose_estimator=FakeEstimator(),
+        exercise=create_exercise("push-up"),
+        overlay_renderer=_FakeOverlay(),
+        display=_FakeDisplay(keys),
+        store=store,
+        recorder=recorder,
     )
     first_session = loop.exercise.session_id
     try:
@@ -219,15 +246,46 @@ def test_camera_loop_saves_each_rep_once(monkeypatch, tmp_path):
         assert summary["total_reps"] == 3
         assert second_session != first_session
         for session_id in (first_session, second_session):
-            rows = loop.db.get_rep_events(session_id)
+            rows = db.get_rep_events(session_id)
             assert [row["rep_number"] for row in rows] == [1, 2, 3]
     finally:
         loop.close()
 
-    monkeypatch.undo()
-    (video,) = tmp_path.glob("*.mp4")
-    capture = cv2.VideoCapture(str(video))
-    recorded = 0
-    while capture.read()[0]:
-        recorded += 1
-    assert recorded == 2 * frames_per_set
+    assert len(recorder.frames) == 2 * frames_per_set
+
+
+def test_camera_loop_can_replay_saved_video(tmp_path):
+    """A saved video file works as the FrameSource passed to CameraLoop."""
+    from activity_intelligence.app.factory import OpenCVFrameSource
+    from activity_intelligence.storage.db import SessionDatabase
+    from activity_intelligence.storage.repo import SessionRepository
+
+    video_path = tmp_path / "sample.mp4"
+    writer = cv2.VideoWriter(str(video_path), cv2.VideoWriter.fourcc(*"mp4v"), 20.0, (128, 72))
+    total_frames = len(push_up_angles(90, reps=2))
+    for _ in range(total_frames):
+        writer.write(np.zeros((72, 128, 3), dtype=np.uint8))
+    writer.release()
+
+    angles = iter(push_up_angles(90, reps=2))
+    times = iter(datetime(2026, 1, 1) + i * FRAME for i in range(total_frames))
+
+    class FakeEstimator:
+        def estimate(self, frame):
+            return push_up_pose(next(angles), next(times))
+
+    store = SessionRepository(SessionDatabase(tmp_path / "replay.db"))
+    loop = camera_loop_module.CameraLoop(
+        frame_source=OpenCVFrameSource(video_path),
+        pose_estimator=FakeEstimator(),
+        exercise=create_exercise("push-up"),
+        overlay_renderer=_FakeOverlay(),
+        display=_FakeDisplay(),
+        store=store,
+    )
+    try:
+        summary = loop.run()
+        assert summary["elapsed_frames"] == total_frames
+        assert summary["total_reps"] == 2
+    finally:
+        loop.close()

@@ -99,6 +99,10 @@ class SessionRepository:
         logger.debug(f"Loaded {len(hold_events)} holds for session {session_id}")
         return hold_events
 
+    def close(self) -> None:
+        """Close the underlying database connection."""
+        self.db.close()
+
     def end_session(self, session_id: str) -> None:
         """Mark session as completed.
 
