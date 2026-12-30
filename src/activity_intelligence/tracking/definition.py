@@ -28,7 +28,8 @@ class DefinitionError(ValueError):
 class Limits:
     """Allowed range for one measurement. All given limits must hold.
 
-    `min_change` and `max_change` compare with the start state just before the rep.
+    `min_change` and `max_change` compare with the start state just before the rep. In the
+    start state itself they only apply when coming back to it.
     """
 
     min: float | None = None
@@ -40,11 +41,13 @@ class Limits:
     def uses_change(self) -> bool:
         return self.min_change is not None or self.max_change is not None
 
+    def in_range(self, value: float) -> bool:
+        """Whether the value is within `min` and `max`, ignoring the change limits."""
+        return (self.min is None or value >= self.min) and (self.max is None or value <= self.max)
+
     def allows(self, value: float, baseline: float | None) -> bool:
         """Whether the value is in range. `baseline` is the value in the start state."""
-        if self.min is not None and value < self.min:
-            return False
-        if self.max is not None and value > self.max:
+        if not self.in_range(value):
             return False
         if not self.uses_change:
             return True
@@ -308,10 +311,10 @@ def _check_start(first: State) -> None:
         raise DefinitionError(
             f"states.{first.name}.max_seconds: resting in the start state is allowed"
         )
-    if any(limits.uses_change for limits in first.pose.values()):
+    if all(limits.min is None and limits.max is None for limits in first.pose.values()):
         raise DefinitionError(
             f"states.{first.name}.pose: changes are measured from the start state, "
-            "so it needs min or max instead"
+            "so it also needs min or max"
         )
 
 

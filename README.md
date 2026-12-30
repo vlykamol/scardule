@@ -12,7 +12,7 @@ An early-stage app that counts push-ups from a webcam using MediaPipe pose estim
 
 - 📹 **Real-time Pose Estimation**: Uses MediaPipe for efficient body pose detection
 - 🔄 **Rep Counting**: Counts a rep only after every state of the exercise was passed in order
-- 🧩 **Exercises as Files**: Push-ups and squats are described in `.yaml` files, and you can [add your own](docs/creating-exercises.md)
+- 🧩 **Exercises as Files**: Push-ups, squats, pull-ups and crunches are described in `.yaml` files, and you can [add your own](docs/creating-exercises.md)
 - ⏱️ **Plank**: Times how long you hold it
 - 💪 **Done Right Score**: Shows the share of attempts done right, and why the others were missed
 - 📊 **Calorie Estimation**: MET-based energy expenditure calculation
@@ -86,7 +86,7 @@ pytest tests/ -v
 # Basic usage (default: camera 0, weight 70kg)
 python -m activity_intelligence.app.cli --camera
 
-# Another exercise: push-up (default), squat or plank
+# Another exercise: push-up (default), squat, pull-up, crunch or plank
 python -m activity_intelligence.app.cli --camera --exercise squat
 
 # Your own exercise files
@@ -116,6 +116,10 @@ After installing, `activity-intelligence` works in place of `python -m activity_
 Use `--db`: the default, `activity_intelligence.db`, is a file tracked by Git in this repository. Keep recordings out of the repository too.
 
 **Camera position:** 2–3 metres away, from the side or a slight diagonal, with your head to your ankles in frame.
+
+- **Pull-ups:** from the front or back, with your hands, head and hips in frame the whole time.
+- **Crunches:** from the side, with the camera low, your knees bent and your feet still. Very gentle crunches are not counted.
+- Only one person should be in view.
 
 **macOS:** the first run asks for camera access and then exits. Allow it, then run the command again.
 

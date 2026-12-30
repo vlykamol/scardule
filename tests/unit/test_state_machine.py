@@ -207,6 +207,18 @@ def test_changes_are_measured_from_the_start_state():
     assert len(person.reps) == 1
 
 
+def test_start_state_can_require_coming_back_to_the_same_place():
+    """The change applies on the way back, not when first getting into position."""
+    back = {"up": {"pose": {"knee": {"min": 150}, "ankle_y": {"min": 0.0, "max_change": 0.05}}}}
+    person = Person(states=back)
+    for angle in (170, 120, 80, 120):
+        person.hold(angle, ankle_y=0.5)
+    person.hold(170, ankle_y=0.7)
+    assert person.reps == []
+    person.hold(170, ankle_y=0.52)
+    assert len(person.reps) == 1
+
+
 @pytest.mark.parametrize(
     ("attempt", "attempts"),
     [

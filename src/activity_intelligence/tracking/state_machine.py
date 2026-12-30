@@ -67,9 +67,21 @@ class RepStateMachine:
         self._index: int | None = None  # Position in definition.states; None = not started
         self._attempt: _Attempt | None = None
         self._start_held = 0.0
-        self._baseline = _Baseline()
+        self._baseline = self._new_baseline()
+        self._new_rest = self._new_baseline()
         self._last_clear: datetime | None = None
         self._last_values: Values = {}
+
+    def _new_baseline(self) -> "_Baseline":
+        """Measurements with a change limit in the start state must be steady to within half of it."""
+        limits = self.definition.states[0].pose.items()
+        return _Baseline(
+            {
+                name: min(abs(c) for c in (x.min_change, x.max_change) if c is not None) / 2
+                for name, x in limits
+                if x.uses_change
+            }
+        )
 
     @property
     def state(self) -> State | None:
@@ -120,10 +132,10 @@ class RepStateMachine:
         """Handle a frame before a rep: get into the start state, or leave it."""
         start, first = self.definition.states[:2]
         if self._index is None:
-            if self._matches(start.pose, values) and not self._broken_rule(values, required=True):
+            if self._can_start(values) and not self._broken_rule(values, required=True):
                 self._enter(0, values)
                 self._start_held = 0.0
-                self._baseline = _Baseline()
+                self._baseline = self._new_baseline()
                 self._baseline.add(values, now)
         elif self._matches(start.pose, values):
             self._baseline.add(values, now)
@@ -134,6 +146,8 @@ class RepStateMachine:
             self._attempt = _Attempt(started_at=now, entered_state_at=now)
             self._enter(1, values)
             self._observe(self._attempt, values)
+        elif self._can_start(values):
+            self._baseline.add(values, now)  # Shifting a little, but no rep has begun
 
     def _continue_rep(
         self, attempt: _Attempt, index: int, values: Values, now: datetime
@@ -143,6 +157,8 @@ class RepStateMachine:
         state = states[index]
         next_index = (index + 1) % len(states)
         self._observe(attempt, values)
+        if self._has_settled_elsewhere(values, now):
+            return None
 
         in_state = (now - attempt.entered_state_at).total_seconds()
         if state.max_seconds is not None and in_state > state.max_seconds:
@@ -165,6 +181,24 @@ class RepStateMachine:
         self._enter(0, values)
         return self._finish(attempt, problem, values, now)
 
+    def _has_settled_elsewhere(self, values: Values, now: datetime) -> bool:
+        """Notice someone who only moved to a new resting position, and rest there instead.
+
+        Without this, a start state with a change limit could never be reached again.
+        """
+        if not self._can_start(values) or self._matches(self.definition.states[0].pose, values):
+            self._new_rest = self._new_baseline()
+            return False
+        self._new_rest.add(values, now)
+        if not self._new_rest.is_known_steady:
+            return False
+        logger.debug("Resting in a new position")
+        self._attempt = None
+        self._start_held = BASELINE_SECONDS
+        self._baseline, self._new_rest = self._new_rest, self._new_baseline()
+        self._enter(0, values)
+        return True
+
     @staticmethod
     def _not_reached(state: State) -> str:
         return state.missed or f"{state.name} not reached"
@@ -178,7 +212,7 @@ class RepStateMachine:
         """
         self._attempt = None
         self._start_held = 0.0
-        self._baseline = _Baseline()
+        self._baseline.restart()
         self._baseline.add(values, now)
 
         broken = [
@@ -210,12 +244,11 @@ class RepStateMachine:
         state = self.state
         if state is None or seconds <= 0.0:
             return
-        in_pose = self._matches(state.pose, values)
         if self._attempt is None:
-            if in_pose:
+            if self._can_start(values):
                 self._start_held += seconds
             return
-        if in_pose:
+        if self._matches(state.pose, values):
             held = self._attempt.held
             held[state.name] = held.get(state.name, 0.0) + seconds
         for index, rule in enumerate(self.definition.form):
@@ -242,6 +275,13 @@ class RepStateMachine:
                 for name, value in values.items()
             )
             logger.debug("State %s: %s", self.definition.states[index].name, shown)
+
+    def _can_start(self, values: Values) -> bool:
+        """Whether this is the start pose. Changes are ignored: this pose is what they compare to."""
+        return all(
+            (value := values.get(name)) is not None and limits.in_range(value)
+            for name, limits in self.definition.states[0].pose.items()
+        )
 
     def _matches(self, pose: Pose, values: Values) -> bool:
         """Whether every limit is met. An unknown measurement does not match."""
@@ -271,16 +311,50 @@ class RepStateMachine:
 
 
 class _Baseline:
-    """Average of each measurement over the last moments in the start state."""
+    """What each measurement reads while resting in the start state.
 
-    def __init__(self) -> None:
+    This is the average of the last moments. If `steady_within` names measurements, it only
+    follows while those readings stay that close together, so a slow start of a rep does not
+    pull the resting values along with it.
+    """
+
+    def __init__(self, steady_within: Mapping[str, float]) -> None:
+        self._steady_within = steady_within
+        self._steady: dict[str, float] = {}
         self._recent: deque[tuple[datetime, Values]] = deque()
+
+    @property
+    def is_known_steady(self) -> bool:
+        """Whether a steady resting position was seen."""
+        return bool(self._steady)
+
+    def restart(self) -> None:
+        """Forget the last moments after a rep, but keep the steady resting values."""
+        self._recent.clear()
 
     def add(self, values: Values, now: datetime) -> None:
         self._recent.append((now, values))
+        full = False
         while (now - self._recent[0][0]).total_seconds() > BASELINE_SECONDS:
             self._recent.popleft()
+            full = True
+        if full and self._steady_within and self._is_steady():
+            averages = {name: self._average(name) for name in values}
+            self._steady = {name: value for name, value in averages.items() if value is not None}
 
     def get(self, name: str) -> float | None:
-        known = [value for _, values in self._recent if (value := values.get(name)) is not None]
+        return self._steady[name] if name in self._steady else self._average(name)
+
+    def _is_steady(self) -> bool:
+        for name, room in self._steady_within.items():
+            known = self._known(name)
+            if not known or max(known) - min(known) > room:
+                return False
+        return True
+
+    def _average(self, name: str) -> float | None:
+        known = self._known(name)
         return sum(known) / len(known) if known else None
+
+    def _known(self, name: str) -> list[float]:
+        return [value for _, values in self._recent if (value := values.get(name)) is not None]

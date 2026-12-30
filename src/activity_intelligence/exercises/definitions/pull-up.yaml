@@ -1,0 +1,69 @@
+# Pull-up. The file format is explained in docs/creating-exercises.md.
+name: pull-up
+display_name: Pull-up
+met: 7.5  # 2024 Adult Compendium of Physical Activities, vigorous calisthenics
+
+measurements:
+  elbow: {angle: [shoulder, elbow, wrist]}
+  # 1 = arms pointing straight up, 0 = hands level with the shoulders
+  arms_up: {drop: [wrist, shoulder], relative_to: [shoulder, elbow, wrist]}
+  # Above 0 when the mouth is higher than the wrists
+  chin_height: {drop: [mouth, wrist], relative_to: [shoulder, elbow, wrist]}
+  hip_height: {y: [hip]}  # Smaller is higher in the picture
+  body: {tilt: [shoulder, hip]}  # 90 = upright
+
+depth: elbow
+
+start: hang
+states:
+  hang:
+    pose:
+      elbow: {min: 145}
+      arms_up: {min: 0.8}
+    previous: lowering
+    next: pulling
+    hint: hang with straight arms
+  pulling:
+    pose:
+      elbow: {max: 130}
+      arms_up: {min: 0}
+    previous: hang
+    next: top
+  top:
+    # Letting go of the bar also brings the hands below the mouth, but the hips go down.
+    # On video, real pull-ups raised the hips by 0.2-0.4 of the picture's height.
+    pose:
+      elbow: {max: 115}
+      chin_height: {min: 0.05}
+      hip_height: {max_change: -0.05}
+    min_seconds: 0.1
+    previous: pulling
+    next: lowering
+    missed: pull higher, chin over the bar
+  lowering:
+    pose:
+      elbow: {min: 120}
+      arms_up: {min: 0.4}
+    previous: top
+    next: hang
+    hint: lower all the way down
+
+form:
+  # Letting go before the arms are straight ends the rep
+  - pose:
+      arms_up: {min: -0.3}
+    message: keep hold of the bar
+    grace_seconds: 0.3
+  - pose:
+      body: {min: 55}
+    message: try not to swing
+    grace_seconds: 0.3
+    required: false
+
+# A failed rep is reported as missed only if the body was pulled up
+attempt:
+  during:
+    elbow: {max: 115}
+    hip_height: {max_change: -0.04}
+  always:
+    arms_up: {min: -0.3}
