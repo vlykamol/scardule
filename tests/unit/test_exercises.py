@@ -3,6 +3,7 @@
 import sqlite3
 from datetime import datetime, timedelta
 
+import cv2
 import numpy as np
 import pytest
 
@@ -28,6 +29,8 @@ from activity_intelligence.exercises import registry as registry_module
 from activity_intelligence.storage.db import SessionDatabase
 from activity_intelligence.storage.repo import SessionRepository
 from activity_intelligence.ui.overlay import OverlayRenderer
+
+RealVideoCapture = cv2.VideoCapture
 
 
 class SampleRepExercise(Exercise):
@@ -172,12 +175,8 @@ class SampleHoldExercise(Exercise):
 
 @pytest.fixture
 def isolated_registry(monkeypatch):
-    """Restore the global exercise registry after registering sample exercises."""
-    original = dict(registry_module._REGISTRY)
-    yield registry_module._REGISTRY
-    monkeypatch.setattr(registry_module, "_REGISTRY", original)
-    registry_module._REGISTRY.clear()
-    registry_module._REGISTRY.update(original)
+    """Give the test a copy of the exercise registry, so the real one never changes."""
+    monkeypatch.setattr(registry_module, "_REGISTRY", dict(registry_module._REGISTRY))
 
 
 def _pose(frame_id: int, ts: datetime, confidence: float = 0.9) -> PoseResult:
@@ -445,3 +444,74 @@ def test_overlay_and_summary_support_reps_and_holds():
     assert "Side Plank" in hold_text
     assert "Total Hold Time:" in hold_text
     assert "Side Difference:" in hold_text
+
+
+def test_failed_save_on_exit_still_cleans_up(isolated_registry, monkeypatch, tmp_path):
+    """A hold that cannot be saved on exit must not leave the camera or recording open."""
+    register_exercise(
+        ExerciseSpec(
+            name=SampleHoldExercise.name,
+            display_name=SampleHoldExercise.display_name,
+            kind=SampleHoldExercise.kind,
+            met_value=SampleHoldExercise.met_value,
+            factory=lambda sid, w: SampleHoldExercise(session_id=sid, user_weight_kg=w),
+        )
+    )
+    cleaned_up = []
+
+    class FakeEstimator:
+        def __init__(self, **kwargs):
+            pass
+
+        def estimate(self, frame):
+            return _pose(1, datetime(2026, 1, 1, 9, 0, 0))
+
+    class FakeCapture:
+        def __init__(self, index):
+            pass
+
+        def isOpened(self):
+            return True
+
+        def set(self, prop, value):
+            return True
+
+        def read(self):
+            return True, np.zeros((72, 128, 3), dtype=np.uint8)
+
+        def release(self):
+            cleaned_up.append("camera")
+
+    def failing_save(hold_event):
+        raise sqlite3.OperationalError("disk full")
+
+    monkeypatch.setattr(camera_loop_module, "MediaPipePoseEstimator", FakeEstimator)
+    monkeypatch.setattr(camera_loop_module.cv2, "VideoCapture", FakeCapture)
+    monkeypatch.setattr(camera_loop_module.cv2, "imshow", lambda *args: None)
+    monkeypatch.setattr(camera_loop_module.cv2, "waitKey", lambda delay: -1)
+    monkeypatch.setattr(
+        camera_loop_module.cv2, "destroyAllWindows", lambda: cleaned_up.append("windows")
+    )
+
+    loop = camera_loop_module.CameraLoop(
+        db_path=str(tmp_path / "holds.db"),
+        record_dir=str(tmp_path / "videos"),
+        exercise_name="sample-hold",
+    )
+    monkeypatch.setattr(loop.repo, "save_hold", failing_save)
+    try:
+        with pytest.raises(sqlite3.OperationalError, match="disk full"):
+            loop.run(max_frames=2)
+    finally:
+        loop.close()
+
+    assert cleaned_up == ["camera", "windows"]
+    assert loop._video_writer is None
+    video = RealVideoCapture(str(next((tmp_path / "videos").glob("*.mp4"))))
+    assert video.isOpened()
+    video.release()
+
+
+def test_sample_exercises_do_not_leak_into_registry():
+    """Runs after the tests above; their sample exercises must not stay registered."""
+    assert not [name for name in available_exercises() if name.startswith("sample-")]

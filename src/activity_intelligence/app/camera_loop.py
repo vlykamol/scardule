@@ -158,14 +158,15 @@ class CameraLoop:
                     )
 
         finally:
-            self._save_events([], self.exercise.finalize())
             cap.release()
             if self._video_writer:
                 self._video_writer.release()
                 self._video_writer = None
             cv2.destroyAllWindows()
-            self.repo.end_session(self.exercise.session_id)
             logger.info("Camera released and windows destroyed")
+            # Save last: a database error must not leave the camera or recording open
+            self._save_events([], self.exercise.finalize())
+            self.repo.end_session(self.exercise.session_id)
 
         # Return summary
         summary = self.exercise.get_summary()
