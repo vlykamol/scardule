@@ -7,7 +7,7 @@ import sys
 from ..core.types import ExerciseKind
 from ..exercises import available_exercises, load_exercise_folder
 from ..tracking.definition import DefinitionError
-from .camera_loop import CameraLoop
+from .factory import build_camera_loop
 
 # Configure logging
 logging.basicConfig(
@@ -177,7 +177,7 @@ def main():
             f"camera={args.camera_index}"
         )
 
-        camera_loop = CameraLoop(
+        camera_loop = build_camera_loop(
             camera_index=args.camera_index,
             user_weight_kg=args.weight,
             db_path=args.db,

@@ -327,7 +327,7 @@ def test_migrates_legacy_database_without_losing_data(tmp_path):
         assert loaded[0].side == "left"
 
 
-def test_camera_loop_saves_holds_and_uses_exercise_met(isolated_registry, monkeypatch, tmp_path):
+def test_camera_loop_saves_holds_and_uses_exercise_met(isolated_registry, tmp_path):
     """CameraLoop persists hold events (including on exit) and computes exercise-specific calories."""
     register_exercise(
         ExerciseSpec(
@@ -342,43 +342,48 @@ def test_camera_loop_saves_holds_and_uses_exercise_met(isolated_registry, monkey
     timestamps = iter([t0, t0 + timedelta(seconds=10), t0 + timedelta(seconds=20)])
 
     class FakeEstimator:
-        def __init__(self, **kwargs):
-            pass
-
         def estimate(self, frame):
             return _pose(1, next(timestamps), confidence=0.95)
 
-    class FakeCapture:
-        def __init__(self, index):
-            pass
-
-        def isOpened(self):
-            return True
-
-        def set(self, prop, value):
+    class FakeSource:
+        def open(self):
             return True
 
         def read(self):
             return True, np.zeros((72, 128, 3), dtype=np.uint8)
 
-        def release(self):
+        def close(self):
             pass
 
-    monkeypatch.setattr(camera_loop_module, "MediaPipePoseEstimator", FakeEstimator)
-    monkeypatch.setattr(camera_loop_module.cv2, "VideoCapture", FakeCapture)
-    monkeypatch.setattr(camera_loop_module.cv2, "imshow", lambda *args: None)
-    monkeypatch.setattr(camera_loop_module.cv2, "waitKey", lambda delay: -1)
-    monkeypatch.setattr(camera_loop_module.cv2, "destroyAllWindows", lambda: None)
+    class FakeOverlay:
+        def render(self, frame, *args, **kwargs):
+            return frame
 
+    class FakeDisplay:
+        def show(self, title, frame):
+            pass
+
+        def poll_key(self):
+            return 0xFF
+
+        def close(self):
+            pass
+
+    db = SessionDatabase(tmp_path / "holds.db")
+    repo = SessionRepository(db)
     loop = camera_loop_module.CameraLoop(
+        frame_source=FakeSource(),
+        pose_estimator=FakeEstimator(),
+        exercise=create_exercise("sample-hold", user_weight_kg=70.0),
+        overlay_renderer=FakeOverlay(),
+        display=FakeDisplay(),
+        store=repo,
         user_weight_kg=70.0,
-        db_path=str(tmp_path / "holds.db"),
-        exercise_name="sample-hold",
     )
     try:
         summary = loop.run(max_frames=3)
-        session = loop.db.get_session(loop.exercise.session_id)
-        holds = loop.repo.load_holds(loop.exercise.session_id)
+        session = db.get_session(loop.exercise.session_id)
+        holds = repo.load_holds(loop.exercise.session_id)
 
         assert session is not None
         assert session["exercise"] == "sample-hold"
@@ -460,45 +465,51 @@ def test_failed_save_on_exit_still_cleans_up(isolated_registry, monkeypatch, tmp
     cleaned_up = []
 
     class FakeEstimator:
-        def __init__(self, **kwargs):
-            pass
-
         def estimate(self, frame):
             return _pose(1, datetime(2026, 1, 1, 9, 0, 0))
 
-    class FakeCapture:
-        def __init__(self, index):
-            pass
-
-        def isOpened(self):
-            return True
-
-        def set(self, prop, value):
+    class FakeSource:
+        def open(self):
             return True
 
         def read(self):
             return True, np.zeros((72, 128, 3), dtype=np.uint8)
 
-        def release(self):
+        def close(self):
             cleaned_up.append("camera")
+
+    class FakeOverlay:
+        def render(self, frame, *args, **kwargs):
+            return frame
+
+    class FakeDisplay:
+        def show(self, title, frame):
+            pass
+
+        def poll_key(self):
+            return 0xFF
+
+        def close(self):
+            cleaned_up.append("windows")
 
     def failing_save(hold_event):
         raise sqlite3.OperationalError("disk full")
 
-    monkeypatch.setattr(camera_loop_module, "MediaPipePoseEstimator", FakeEstimator)
-    monkeypatch.setattr(camera_loop_module.cv2, "VideoCapture", FakeCapture)
-    monkeypatch.setattr(camera_loop_module.cv2, "imshow", lambda *args: None)
-    monkeypatch.setattr(camera_loop_module.cv2, "waitKey", lambda delay: -1)
-    monkeypatch.setattr(
-        camera_loop_module.cv2, "destroyAllWindows", lambda: cleaned_up.append("windows")
-    )
+    from activity_intelligence.app.factory import OpenCVRecorder
 
+    db = SessionDatabase(tmp_path / "holds.db")
+    repo = SessionRepository(db)
+    recorder = OpenCVRecorder(tmp_path / "videos", "sample-hold")
     loop = camera_loop_module.CameraLoop(
-        db_path=str(tmp_path / "holds.db"),
-        record_dir=str(tmp_path / "videos"),
-        exercise_name="sample-hold",
+        frame_source=FakeSource(),
+        pose_estimator=FakeEstimator(),
+        exercise=create_exercise("sample-hold"),
+        overlay_renderer=FakeOverlay(),
+        display=FakeDisplay(),
+        store=repo,
+        recorder=recorder,
     )
-    monkeypatch.setattr(loop.repo, "save_hold", failing_save)
+    monkeypatch.setattr(repo, "save_hold", failing_save)
     try:
         with pytest.raises(sqlite3.OperationalError, match="disk full"):
             loop.run(max_frames=2)
@@ -506,7 +517,7 @@ def test_failed_save_on_exit_still_cleans_up(isolated_registry, monkeypatch, tmp
         loop.close()
 
     assert cleaned_up == ["camera", "windows"]
-    assert loop._video_writer is None
+    assert recorder._writer is None
     video = RealVideoCapture(str(next((tmp_path / "videos").glob("*.mp4"))))
     assert video.isOpened()
     video.release()
