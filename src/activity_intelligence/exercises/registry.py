@@ -1,10 +1,18 @@
 """Registry mapping exercise CLI names to their factories and metadata."""
 
+import logging
+from pathlib import Path
+
 from ..core.types import ExerciseKind
-from ..metrics.calories import PLANK_MET, PUSHUP_MET
+from ..metrics.calories import PLANK_MET
+from ..tracking.definition import DefinitionError, ExerciseDefinition, load_definition
 from .base import Exercise, ExerciseSpec
 from .plank import PlankExercise
-from .push_up import PushUpExercise
+from .state_exercise import StateExercise
+
+logger = logging.getLogger(__name__)
+
+BUILT_IN_FOLDER = Path(__file__).parent / "definitions"
 
 _REGISTRY: dict[str, ExerciseSpec] = {}
 
@@ -12,6 +20,48 @@ _REGISTRY: dict[str, ExerciseSpec] = {}
 def register_exercise(spec: ExerciseSpec) -> None:
     """Register an exercise mode under its CLI slug."""
     _REGISTRY[spec.name] = spec
+
+
+def load_exercise_folder(folder: str | Path) -> list[str]:
+    """Register every .yaml exercise file in a folder and return their names.
+
+    A file may replace an exercise that is already registered, so a built-in one can be
+    customised by copying its file.
+
+    Raises:
+        DefinitionError: If the folder has no exercise files, any file is wrong, or two
+            files use the same name. Nothing is registered then.
+    """
+    folder = Path(folder).expanduser()
+    paths = sorted(p for p in folder.glob("*") if p.suffix.lower() in (".yaml", ".yml"))
+    if not paths:
+        raise DefinitionError(f"{folder}: no .yaml exercise files found")
+
+    found: dict[str, tuple[Path, ExerciseDefinition]] = {}
+    for path in paths:
+        definition = load_definition(path)
+        if definition.name in found:
+            other = found[definition.name][0].name
+            raise DefinitionError(f"{path}: name {definition.name!r} is already used by {other}")
+        found[definition.name] = (path, definition)
+
+    for path, definition in found.values():
+        if definition.name in _REGISTRY:
+            logger.warning("%s replaces the exercise %r", path, definition.name)
+        register_exercise(_spec_from_definition(definition))
+    return list(found)
+
+
+def _spec_from_definition(definition: ExerciseDefinition) -> ExerciseSpec:
+    return ExerciseSpec(
+        name=definition.name,
+        display_name=definition.display_name,
+        kind=ExerciseKind.REPS,
+        met_value=definition.met,
+        factory=lambda session_id, weight: StateExercise(
+            definition, session_id=session_id, user_weight_kg=weight
+        ),
+    )
 
 
 def available_exercises() -> list[str]:
@@ -37,17 +87,7 @@ def create_exercise(
     return spec.factory(session_id, user_weight_kg)
 
 
-register_exercise(
-    ExerciseSpec(
-        name=PushUpExercise.name,
-        display_name=PushUpExercise.display_name,
-        kind=ExerciseKind.REPS,
-        met_value=PUSHUP_MET,
-        factory=lambda session_id, weight: PushUpExercise(
-            session_id=session_id, user_weight_kg=weight
-        ),
-    )
-)
+load_exercise_folder(BUILT_IN_FOLDER)
 
 register_exercise(
     ExerciseSpec(

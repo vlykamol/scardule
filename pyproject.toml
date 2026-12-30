@@ -17,6 +17,7 @@ dependencies = [
     "opencv-python>=4.8.0",
     "mediapipe==0.10.21",  # 0.10.30+ removed the mp.solutions API used here
     "numpy>=1.24.0",
+    "PyYAML>=6.0",
 ]
 
 [project.optional-dependencies]
@@ -42,7 +43,7 @@ activity-intelligence = "activity_intelligence.app.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-activity_intelligence = ["py.typed"]
+activity_intelligence = ["py.typed", "exercises/definitions/*.yaml"]
 
 # Ruff configuration
 [tool.ruff]
@@ -89,7 +90,7 @@ warn_no_return = true
 strict_equality = true
 
 [[tool.mypy.overrides]]
-module = ["mediapipe", "cv2"]
+module = ["mediapipe", "cv2", "yaml"]
 ignore_missing_imports = true
 
 # Pytest configuration

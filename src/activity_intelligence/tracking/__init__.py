@@ -1,7 +1,13 @@
-"""Tracking module for rep counting and posture analysis."""
+"""Counts reps by following a person through the states of an exercise."""
 
-from .fsm import PushUpFSM
-from .posture import PostureChecker
-from .rep_counter import RepCounter
+from .definition import DefinitionError, ExerciseDefinition, load_definition, parse_definition
+from .state_machine import RepResult, RepStateMachine
 
-__all__ = ["PushUpFSM", "PostureChecker", "RepCounter"]
+__all__ = [
+    "DefinitionError",
+    "ExerciseDefinition",
+    "RepResult",
+    "RepStateMachine",
+    "load_definition",
+    "parse_definition",
+]

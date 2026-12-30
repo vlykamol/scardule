@@ -5,9 +5,16 @@ import math
 import uuid
 from datetime import datetime
 
-from ..core.types import ExerciseKind, ExerciseStatus, HoldEvent, Landmark, PoseResult
+from ..core.types import (
+    ExerciseKind,
+    ExerciseStatus,
+    HoldEvent,
+    Landmark,
+    PoseResult,
+    done_right_percent,
+)
 from ..metrics.calories import PLANK_MET
-from ..pose.angles import _clearer_side, compute_body_angle, compute_knee_angle
+from ..pose.angles import _clearer_side, body_tilt_degrees, compute_body_angle, compute_knee_angle
 from .base import Exercise
 from .hold_timer import HoldState, HoldTimer
 
@@ -45,15 +52,6 @@ def _clear_image_joints(
     if min(shoulder.confidence, hip.confidence, ankle.confidence) < PLANK_MIN_CONFIDENCE:
         return None
     return shoulder, hip, ankle
-
-
-def _body_tilt_degrees(shoulder: Landmark, ankle: Landmark, aspect_ratio: float) -> float:
-    """Angle in degrees between the shoulder-to-ankle line and horizontal in the image."""
-    dx = abs(ankle.x - shoulder.x) * aspect_ratio
-    dy = abs(ankle.y - shoulder.y)
-    if dx < 1e-6 and dy < 1e-6:
-        return 90.0
-    return math.degrees(math.atan2(dy, dx))
 
 
 def _hip_deviation_message(shoulder: Landmark, hip: Landmark, ankle: Landmark) -> str:
@@ -127,7 +125,7 @@ class PlankExercise(Exercise):
         shoulder, hip, ankle = image_joints
 
         aspect_ratio = pose_result.aspect_ratio
-        if _body_tilt_degrees(shoulder, ankle, aspect_ratio) > PLANK_MAX_HORIZONTAL_ANGLE_DEG:
+        if body_tilt_degrees(shoulder, ankle, aspect_ratio) > PLANK_MAX_HORIZONTAL_ANGLE_DEG:
             return False, MSG_NOT_HORIZONTAL
 
         if not _is_supported_on_arms(pose_result.landmarks, side, shoulder, ankle, aspect_ratio):
@@ -152,7 +150,9 @@ class PlankExercise(Exercise):
         self._last_timestamp = pose_result.timestamp
 
         is_valid, feedback = self.check_form(pose_result)
-        new_holds = self.timer.update(pose_result.timestamp, is_valid)
+        new_holds = self.timer.update(
+            pose_result.timestamp, is_valid, form_visible=feedback != MSG_LOW_CONFIDENCE
+        )
 
         current = self.timer.current_elapsed(pose_result.timestamp)
         best = max(self.timer.best_hold_seconds, current)
@@ -162,6 +162,12 @@ class PlankExercise(Exercise):
         elif self.timer.state == HoldState.IDLE and is_valid:
             feedback = MSG_GET_IN_POSITION
 
+        held = sum(h.duration_seconds for h in self.timer.holds) + current
+        percent = done_right_percent(held, self.timer.bad_form_seconds)
+        secondary_text = f"Best: {best:.1f}s"
+        if percent is not None:
+            secondary_text += f" | Done right: {percent}%"
+
         return ExerciseStatus(
             state=self.timer.state.value,
             progress=current,
@@ -169,7 +175,7 @@ class PlankExercise(Exercise):
             is_error=not is_valid and self.timer.state in (HoldState.HOLDING, HoldState.PAUSED),
             new_holds=new_holds,
             progress_label=f"Hold: {current:.1f}s",
-            secondary_text=f"Best: {best:.1f}s",
+            secondary_text=secondary_text,
         )
 
     def finalize(self) -> list[HoldEvent]:
@@ -197,6 +203,8 @@ class PlankExercise(Exercise):
             "total_holds": len(holds),
             "total_duration_seconds": total_duration,
             "best_hold_seconds": best_hold,
+            "bad_form_seconds": self.timer.bad_form_seconds,
+            "done_right_percent": done_right_percent(total_duration, self.timer.bad_form_seconds),
             "frames_processed": self._frame_count,
             "user_weight_kg": self.user_weight_kg,
         }

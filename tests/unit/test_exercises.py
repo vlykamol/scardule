@@ -19,7 +19,7 @@ from activity_intelligence.core.types import (
 from activity_intelligence.exercises import (
     Exercise,
     ExerciseSpec,
-    PushUpExercise,
+    StateExercise,
     available_exercises,
     create_exercise,
     get_exercise_spec,
@@ -184,12 +184,12 @@ def _pose(frame_id: int, ts: datetime, confidence: float = 0.9) -> PoseResult:
 
 
 def test_default_exercise_is_push_up():
-    """CLI defaults to push-up and registry builds PushUpExercise."""
+    """CLI defaults to push-up and registry builds it from its file."""
     args = build_parser().parse_args(["--camera"])
     assert args.exercise == "push-up"
 
     exercise = create_exercise("push-up", user_weight_kg=75.0)
-    assert isinstance(exercise, PushUpExercise)
+    assert isinstance(exercise, StateExercise)
     assert exercise.kind == ExerciseKind.REPS
     assert exercise.met_value == 8.0
 

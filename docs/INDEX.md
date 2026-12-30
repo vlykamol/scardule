@@ -15,9 +15,10 @@ Welcome! This is your starting point for understanding the Activity Intelligence
 
 ### For Developers
 1. **Architecture & Design** → [`architecture.md`](architecture.md) - Complete system design with diagrams
-2. **Tech Stack Decisions** → [`decisions/adr-0001-tech-stack.md`](decisions/adr-0001-tech-stack.md) - Why we chose MediaPipe, SQLite, etc.
-3. **Source Code** → Review `../src/activity_intelligence/` and `../tests/` folders
-4. **Versioning Strategy** → [`VERSIONING.md`](VERSIONING.md) - Proposed documentation and release process
+2. **Creating an exercise** → [`creating-exercises.md`](creating-exercises.md) - Describe a new exercise in a file, without code
+3. **Tech Stack Decisions** → [`decisions/adr-0001-tech-stack.md`](decisions/adr-0001-tech-stack.md) - Why we chose MediaPipe, SQLite, etc.
+4. **Source Code** → Review `../src/activity_intelligence/` and `../tests/` folders
+5. **Versioning Strategy** → [`VERSIONING.md`](VERSIONING.md) - Proposed documentation and release process
 
 ### For Product Managers & Stakeholders
 1. **Project Status** → [`PROJECT_STATUS.md`](PROJECT_STATUS.md) - ⭐ Test results, limitations, and roadmap
@@ -35,6 +36,7 @@ Welcome! This is your starting point for understanding the Activity Intelligence
 docs/
 ├── INDEX.md                          ← You are here (central hub)
 ├── architecture.md                   ← System design, data flow, module boundaries
+├── creating-exercises.md             ← How to describe an exercise in a file
 ├── PROJECT_STATUS.md                 ← Current project health, metrics, and roadmap
 ├── VERSIONING.md                     ← Documentation strategy and versioning governance
 │
@@ -56,6 +58,7 @@ docs/
 |----------|---------|----------|
 | **README.md** (root) | Project overview, features, quick start | Everyone |
 | **architecture.md** | Complete system design with diagrams | Developers |
+| **creating-exercises.md** | How to describe an exercise in a file | Developers |
 | **PROJECT_STATUS.md** | Current state, metrics, roadmap | Team, Stakeholders |
 | **VERSIONING.md** | Documentation strategy and governance | Team |
 | **decisions/adr-0001-tech-stack.md** | Technology choices and rationale | Developers, Architects |

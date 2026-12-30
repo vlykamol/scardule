@@ -11,8 +11,10 @@ An early-stage app that counts push-ups from a webcam using MediaPipe pose estim
 ## Features
 
 - 📹 **Real-time Pose Estimation**: Uses MediaPipe for efficient body pose detection
-- 🔄 **Rep Counting**: Finite State Machine driven by the elbow angle of the more visible arm
-- 💪 **Posture Check**: Pauses counting when the hips are bent (hip angle under 140°)
+- 🔄 **Rep Counting**: Counts a rep only after every state of the exercise was passed in order
+- 🧩 **Exercises as Files**: Push-ups and squats are described in `.yaml` files, and you can [add your own](docs/creating-exercises.md)
+- ⏱️ **Plank**: Times how long you hold it
+- 💪 **Done Right Score**: Shows the share of attempts done right, and why the others were missed
 - 📊 **Calorie Estimation**: MET-based energy expenditure calculation
 - 💾 **Session Persistence**: SQLite database for storing sessions and rep events
 - 🎨 **Real-time Overlay**: OpenCV-based visualization with rep count, feedback, and skeleton
@@ -22,9 +24,10 @@ An early-stage app that counts push-ups from a webcam using MediaPipe pose estim
 
 ```
 src/activity_intelligence/
-├── core/              # Shared types (Landmark, PoseResult, RepEvent, TrackingState)
+├── core/              # Shared types (Landmark, PoseResult, RepEvent)
 ├── pose/              # Pose estimation (MediaPipe interface + implementation)
-├── tracking/          # Rep counting (FSM, posture checks, orchestration)
+├── tracking/          # Rep counting (exercise files, measurements, state machine)
+├── exercises/         # Exercises, and the .yaml files that describe them
 ├── metrics/           # Energy expenditure (MET-based calorie estimation)
 ├── storage/           # Persistence (SQLite DB + repository pattern)
 ├── app/               # Application wiring (CLI, camera loop)
@@ -82,6 +85,12 @@ pytest tests/ -v
 ```bash
 # Basic usage (default: camera 0, weight 70kg)
 python -m activity_intelligence.app.cli --camera
+
+# Another exercise: push-up (default), squat or plank
+python -m activity_intelligence.app.cli --camera --exercise squat
+
+# Your own exercise files
+python -m activity_intelligence.app.cli --camera --exercise-dir my-exercises --exercise curl
 
 # With custom weight
 python -m activity_intelligence.app.cli --camera --weight 75.5
@@ -196,7 +205,6 @@ Core data classes:
 - `Landmark`: 3D joint position with confidence
 - `PoseResult`: Pose for a frame: image landmarks for drawing, world landmarks for measuring angles
 - `RepEvent`: Completed rep with metadata
-- `TrackingState`: FSM states for rep counting
 
 ### `pose/`
 Pose estimation abstraction:
@@ -206,9 +214,16 @@ Pose estimation abstraction:
 
 ### `tracking/`
 Rep counting orchestration:
-- `fsm.py`: Finite State Machine (states: IDLE, LOWERING, BOTTOM, RISING, TOP, POSTURE_ERROR)
-- `posture.py`: Posture validation (hip angle checks, etc.)
-- `rep_counter.py`: High-level orchestrator combining FSM + posture
+- `definition.py`: Loads and checks exercise files
+- `measurements.py`: Angles, slopes, distances and coordinates from a pose
+- `state_machine.py`: Follows a person through the states and counts reps
+
+### `exercises/`
+Selectable exercises:
+- `definitions/`: One `.yaml` file per rep-based exercise
+- `state_exercise.py`: Runs any of those files
+- `plank.py`, `hold_timer.py`: Timed holds
+- `registry.py`: Finds an exercise by name
 
 ### `metrics/`
 Energy expenditure:
@@ -228,32 +243,15 @@ Application wiring:
 Visualization (no business logic):
 - `overlay.py`: OpenCV frame rendering
 
-## Finite State Machine (FSM)
+## Exercises and States
 
-Push-up rep counting uses a state machine with transitions based on elbow angle:
+Each rep-based exercise is a `.yaml` file that lists its states: what the pose must look like, how long it must last, and which state comes before and after. A rep counts only after every state was passed in order, with good form. Push-ups:
 
 ```
-         IDLE
-          ↓ (elbow < 120°)
-      LOWERING
-          ↓ (elbow < 110°)
-       BOTTOM
-          ↓ (elbow > 120°)
-       RISING
-          ↓ (elbow > 150°, rep counted)
-        TOP
-          ↓ (elbow < 120°)
-      LOWERING (next rep)
-
-+ POSTURE_ERROR state (any state → posture invalid or pose not visible)
+top → lowering → bottom → rising → top (rep counted)
 ```
 
-A straight arm is about 180°, and the angle shrinks as the elbow bends. Thresholds are constants in `tracking/fsm.py`:
-- `ELBOW_TOP_THRESHOLD = 150°`: Arms nearly straight
-- `ELBOW_TRANSITION_THRESHOLD = 120°`: State change trigger
-- `ELBOW_BOTTOM_THRESHOLD = 110°`: Bottom of the push-up
-
-After `POSTURE_ERROR` the state returns to `IDLE`. If that happens on the way up, with the elbow between about 100° and 150°, the rep is not counted.
+To create an exercise or change a built-in one, see [Creating an exercise](docs/creating-exercises.md).
 
 ## Calorie Estimation
 
@@ -336,9 +334,9 @@ python -m activity_intelligence.app.cli --camera --camera-index 1
 - `--fps` does not help: it only sets the playback speed of recorded videos
 
 ### Miscounting reps
-- Check the log for "Tracking paused", which gives the reason
+- Check the log for "Rep missed", which gives the reason
 - Bend your elbows below 110° and straighten your arms fully at the top
-- Record the session with `--record`, compare the video with the count, and adjust the thresholds in `tracking/fsm.py`
+- Record the session with `--record`, compare the video with the count, and adjust the limits as described in [Creating an exercise](docs/creating-exercises.md#choosing-the-limits)
 
 ## License
 

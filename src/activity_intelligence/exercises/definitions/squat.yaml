@@ -1,0 +1,47 @@
+# Squat. The file format is explained in docs/creating-exercises.md.
+name: squat
+display_name: Squat
+met: 5.0  # 2024 Adult Compendium of Physical Activities, code 02052
+
+measurements:
+  knee: {angle: [hip, knee, ankle]}
+  body_tilt: {tilt: [shoulder, ankle]}
+  back: {tilt: [shoulder, hip]}  # 90 = upright
+
+depth: knee
+
+start: standing
+states:
+  standing:
+    pose:
+      knee: {min: 155}
+      body_tilt: {min: 60}  # Upright, so bending the legs while lying down is not a squat
+    previous: rising
+    next: lowering
+  lowering:
+    pose:
+      knee: {max: 140}
+    previous: standing
+    next: bottom
+  bottom:
+    # On video, real squats kept the back at 60-83 and stayed down for over 1 second.
+    # Bending over to pick up a weight had it at 33-53, for under 0.2 seconds.
+    pose:
+      knee: {max: 105}  # Thighs close to level with the floor
+      back: {min: 50}
+    min_seconds: 0.2
+    previous: lowering
+    next: rising
+    missed: go lower
+  rising:
+    pose:
+      knee: {min: 120}
+    previous: bottom
+    next: standing
+
+# Walking also bends the knees, but less than this
+attempt:
+  during:
+    knee: {max: 125}
+  always:
+    back: {min: 45}

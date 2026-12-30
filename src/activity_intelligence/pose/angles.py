@@ -227,3 +227,12 @@ def compute_knee_angle(landmarks: dict[str, Landmark]) -> float:
         )
     except KeyError:
         return 0.0
+
+
+def body_tilt_degrees(shoulder: Landmark, ankle: Landmark, aspect_ratio: float) -> float:
+    """Angle in degrees between the shoulder-to-ankle line and horizontal in the image."""
+    dx = abs(ankle.x - shoulder.x) * aspect_ratio
+    dy = abs(ankle.y - shoulder.y)
+    if dx < 1e-6 and dy < 1e-6:
+        return 90.0
+    return math.degrees(math.atan2(dy, dx))

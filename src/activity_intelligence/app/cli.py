@@ -5,7 +5,8 @@ import logging
 import sys
 
 from ..core.types import ExerciseKind
-from ..exercises import available_exercises
+from ..exercises import available_exercises, load_exercise_folder
+from ..tracking.definition import DefinitionError
 from .camera_loop import CameraLoop
 
 # Configure logging
@@ -14,6 +15,22 @@ logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
 logger = logging.getLogger(__name__)
+
+
+def _done_right_lines(summary: dict) -> list[str]:
+    """Format how much of the exercise was done right, if it could be judged."""
+    percent = summary.get("done_right_percent")
+    if percent is None:
+        return []
+    if summary.get("kind") == ExerciseKind.HOLD.value:
+        bad = summary.get("bad_form_seconds", 0.0)
+        return [f"Done Right:             {percent}% ({bad:.1f} seconds in bad form)"]
+    lines = [
+        f"Done Right:             {percent}% "
+        f"({summary.get('valid_reps', 0)} of {summary.get('attempts', 0)} attempts)"
+    ]
+    lines.extend(f"  Missed {count}x: {why}" for why, count in summary.get("missed", {}).items())
+    return lines
 
 
 def format_session_summary(summary: dict) -> str:
@@ -50,6 +67,7 @@ def format_session_summary(summary: dict) -> str:
                 f"Average Rep Duration:   {summary.get('average_rep_duration', 0.0):.2f} seconds",
             ]
         )
+    lines.extend(_done_right_lines(summary))
     lines.extend(
         [
             f"Estimated Calories:     {summary.get('estimated_calories', 0.0):.2f} kcal",
@@ -78,6 +96,11 @@ def build_parser() -> argparse.ArgumentParser:
         default="push-up",
         choices=choices,
         help=f"Exercise to track (default: push-up; choices: {', '.join(choices)})",
+    )
+    parser.add_argument(
+        "--exercise-dir",
+        metavar="DIR",
+        help="Also load your own exercise files (.yaml) from this folder",
     )
     parser.add_argument(
         "--camera-index",
@@ -123,8 +146,22 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _load_custom_exercises() -> None:
+    """Load the --exercise-dir folder first, so its exercises are valid --exercise choices."""
+    early = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    early.add_argument("--exercise-dir")
+    folder = early.parse_known_args()[0].exercise_dir
+    if folder:
+        names = load_exercise_folder(folder)
+        logger.info(f"Loaded exercises from {folder}: {', '.join(names)}")
+
+
 def main():
     """Main CLI entry point."""
+    try:
+        _load_custom_exercises()
+    except DefinitionError as error:
+        sys.exit(f"Error: {error}")
     parser = build_parser()
     args = parser.parse_args()
 
