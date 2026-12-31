@@ -9,6 +9,9 @@ measurements:
   back: {tilt: [shoulder, hip]}  # 90 = upright
 
 depth: knee
+# Walking to the spot bends the knees for a moment, and the camera can misread it as a squat.
+# On a live video such a false rep took 0.47s, and real squats 1.26s or more.
+min_rep_seconds: 1.0
 
 start: standing
 states:

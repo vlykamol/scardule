@@ -214,6 +214,7 @@ class RepStateMachine:
         self._start_held = 0.0
         self._baseline.restart()
         self._baseline.add(values, now)
+        duration = (now - attempt.started_at).total_seconds()
 
         broken = [
             rule
@@ -230,11 +231,15 @@ class RepStateMachine:
                 self._index = None  # Still getting into position, so look for the start again
                 return None
             logger.info("Rep missed: %s", problem)
+        elif duration < self.definition.min_rep_seconds:
+            logger.debug("Ignored a movement of %.2fs: too quick to be a rep", duration)
+            self._index = None
+            return None
 
         return RepResult(
             counted=not problem,
             timestamp=now,
-            duration_seconds=(now - attempt.started_at).total_seconds(),
+            duration_seconds=duration,
             depth=attempt.depth,
             problem=problem or (broken[0].message if broken else ""),
         )

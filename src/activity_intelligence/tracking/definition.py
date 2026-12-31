@@ -121,6 +121,8 @@ class ExerciseDefinition:
         attempt_always: Must hold throughout for a failed rep to count as missed.
         min_confidence: Frames where the pose is less clear than this are skipped.
         lost_seconds: A rep is dropped if the pose is unclear for longer than this.
+        min_rep_seconds: A rep quicker than this is not counted. Missed reps are reported
+            however quick they were.
     """
 
     name: str
@@ -134,6 +136,7 @@ class ExerciseDefinition:
     attempt_always: Pose = field(default_factory=dict)
     min_confidence: float = 0.5
     lost_seconds: float = 1.0
+    min_rep_seconds: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -237,6 +240,7 @@ def parse_definition(data: Any) -> AnyDefinition:
         attempt_always=_parse_pose(attempt.section("always", {}), measurements),
         min_confidence=top.number("min_confidence", 0.5, at_least=0, at_most=1),
         lost_seconds=top.number("lost_seconds", 1.0, above=0),
+        min_rep_seconds=top.number("min_rep_seconds", 0.0, at_least=0),
     )
     attempt.finish()
     top.finish()

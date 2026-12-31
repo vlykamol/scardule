@@ -81,6 +81,7 @@ Time comes from the video, so the result does not depend on the frame rate.
 | `attempt` | no | Which failed movements to report as missed |
 | `min_confidence` | no | Skip frames where the pose is less clear than this, 0 to 1 (0.5) |
 | `lost_seconds` | no | Drop the rep if the person is not clear for longer than this (1.0) |
+| `min_rep_seconds` | no | Do not count a rep quicker than this (0). `squat.yaml` uses it against false reps made while getting into place |
 
 ### Measurements
 
