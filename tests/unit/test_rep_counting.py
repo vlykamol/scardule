@@ -172,8 +172,9 @@ def squat_pose(knee_angle, timestamp, back_tilt):
 @pytest.mark.parametrize(
     ("deepest", "lowest_back", "reps", "missed"),
     [
-        pytest.param(80, 70, 3, {}, id="squat"),
+        pytest.param(70, 70, 3, {}, id="squat"),
         pytest.param(115, 75, 0, {"go lower": 3}, id="too shallow"),
+        pytest.param(100, 70, 0, {"go lower": 3}, id="half squat"),
         pytest.param(80, 35, 0, {}, id="bending over to pick something up"),
         pytest.param(145, 80, 0, {}, id="walking"),
     ],

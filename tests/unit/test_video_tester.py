@@ -59,7 +59,7 @@ def test_reps_and_values_are_reported_in_video_time(tmp_path):
     assert event["kind"] == "counted"
     assert event["time"] == pytest.approx(2.5, abs=0.15)
     assert result["frames"][0]["values"]["knee"] == pytest.approx(180, abs=1)
-    assert {"where": "bottom", "bound": "max", "value": 105} in result["limits"]["knee"]
+    assert {"where": "bottom", "bound": "max", "value": 90} in result["limits"]["knee"]
     assert (tmp_path / "frames" / "34.jpg").is_file()
 
 
@@ -166,7 +166,7 @@ def test_edit_try_and_save_an_exercise(server, tmp_path, forget_new_exercises):
     run = uploaded(server, tmp_path)
     original = json.loads(fetch(f"{server}/api/exercises/squat")[1])["text"]
     # The test figure never reaches a knee angle this small
-    stricter = original.replace("knee: {max: 105}", "knee: {max: 20}")
+    stricter = original.replace("knee: {max: 90}", "knee: {max: 20}")
     assert stricter != original
 
     status, result = post(f"{run}/result", stricter)
@@ -210,7 +210,7 @@ def test_scores_compare_every_video_with_its_true_count(server, tmp_path):
     ]
 
     original = json.loads(fetch(f"{server}/api/exercises/squat")[1])["text"]
-    stricter = original.replace("knee: {max: 105}", "knee: {max: 20}")
+    stricter = original.replace("knee: {max: 90}", "knee: {max: 20}")
     rows = post(f"{server}/api/score", stricter)[1]
     assert [(r["yours"], r["yours_ok"], r["before"]) for r in rows] == [(0, False, 1)] * 2
 
