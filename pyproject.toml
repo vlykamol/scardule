@@ -43,7 +43,7 @@ activity-intelligence = "activity_intelligence.app.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-activity_intelligence = ["py.typed", "exercises/definitions/*.yaml"]
+activity_intelligence = ["py.typed", "exercises/definitions/*.yaml", "devtools/*.html"]
 
 # Ruff configuration
 [tool.ruff]

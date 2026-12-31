@@ -124,6 +124,18 @@ Use `--db`: the default, `activity_intelligence.db`, is a file tracked by Git in
 
 **macOS:** the first run asks for camera access and then exits. Allow it, then run the command again.
 
+### Test a video
+
+A web page on your computer for seeing why a video's reps were or were not counted:
+
+```bash
+python -m activity_intelligence.devtools.server
+```
+
+Open the address it prints and upload a video. It shows the video with the skeleton, a timeline of counted and missed reps, and graphs of the angles against the limits in the exercise file. Changing the exercise reruns the rules without reading the video again. Videos and their pictures are copied to `~/scardule-tester` (change with `--folder`); delete folders there to free space. Nothing is sent anywhere.
+
+Videos saved with `--record` state 30 frames per second even when the camera delivered fewer. For correct times, enter the real rate: the number of frames divided by the seconds the session ran.
+
 ### Controls
 
 - **`q`**: Quit application

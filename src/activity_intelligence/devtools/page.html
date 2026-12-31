@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exercise video tester</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 0; background: #111418; color: #e6e8eb; }
+  header, main { max-width: 1100px; margin: auto; padding: 12px 16px; }
+  h1 { font-size: 18px; margin: 4px 0 10px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .cols { display: flex; gap: 16px; flex-wrap: wrap; }
+  .cols > div:first-child { flex: 2 1 480px; }
+  .cols > div:last-child { flex: 1 1 260px; }
+  button, select, input { font: inherit; background: #222831; color: inherit;
+    border: 1px solid #3a424d; border-radius: 6px; padding: 5px 9px; }
+  button { cursor: pointer; }
+  canvas { width: 100%; display: block; background: #000; border-radius: 6px; }
+  #timeline, .graph canvas { background: #1a1f26; cursor: pointer; }
+  #timeline { margin: 8px 0; }
+  .graph { margin-bottom: 12px; }
+  .graph b { font-weight: 600; }
+  ul { list-style: none; padding: 0; max-height: 420px; overflow: auto; }
+  li { padding: 5px 8px; border-left: 4px solid; margin-bottom: 4px; cursor: pointer;
+    background: #1a1f26; }
+  .counted { border-color: #4caf72; } .poor { border-color: #e0a93b; }
+  .missed { border-color: #e05a5a; }
+  .muted { color: #9aa3ad; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Exercise video tester</h1>
+  <form class="row" id="upload">
+    <input type="file" id="file" accept="video/*,.ogv" required>
+    <label>Real frames per second <input id="fps" type="number" min="1" max="240" step="0.1"
+      placeholder="from file" style="width: 90px"></label>
+    <button>Upload and analyse</button>
+  </form>
+  <div class="row">
+    <label>Video <select id="runs"></select></label>
+    <label>Exercise <select id="exercise"></select></label>
+    <span id="status" class="muted"></span>
+  </div>
+</header>
+<main id="viewer" hidden>
+  <div class="cols">
+    <div>
+      <canvas id="screen" width="640" height="360"></canvas>
+      <canvas id="timeline" width="1100" height="34"></canvas>
+      <div class="row">
+        <button id="back" type="button">◀ frame</button>
+        <button id="play" type="button">Play</button>
+        <button id="forward" type="button">frame ▶</button>
+        <select id="speed"><option value="0.25">0.25x</option><option value="0.5">0.5x</option>
+          <option value="1" selected>1x</option><option value="2">2x</option></select>
+        <span id="now"></span>
+      </div>
+    </div>
+    <div><div id="summary"></div><ul id="events"></ul></div>
+  </div>
+  <p class="muted">Graphs: the dashed lines are the limits in the exercise file. Click to jump.</p>
+  <div id="graphs"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const COLORS = { counted: "#4caf72", poor: "#e0a93b", missed: "#e05a5a" };
+const BONES = [["shoulder","elbow"],["elbow","wrist"],["shoulder","hip"],["hip","knee"],["knee","ankle"]];
+let result = null, run = null, index = 0, playing = false, clock = 0, last = 0, request = 0;
+const picture = new Image();
+
+async function get(url, options) {
+  const response = await fetch(url, options);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || response.statusText);
+  return data;
+}
+function say(text) { $("status").textContent = text; }
+
+async function listRuns(select) {
+  const runs = await get("/api/runs");
+  $("runs").replaceChildren(...runs.map(r => new Option(r.name + "  (" + r.added.replace("T", " ") + ")", r.id)));
+  if (select) $("runs").value = select;
+  if (runs.length) await show($("runs").value); else say("Upload a video to begin.");
+}
+
+async function show(id) {
+  const mine = ++request;
+  run = id; playing = false; $("play").textContent = "Play";
+  let info = await get("/api/runs/" + id);
+  const prefix = [...$("exercise").options].map(o => o.value).find(n => info.name.startsWith(n));
+  if (prefix) $("exercise").value = prefix;
+  while (info.status === "waiting" || info.status === "reading") {
+    $("viewer").hidden = true;
+    say("Reading the video: " + info.done + (info.total ? " of " + info.total : "") + " frames");
+    await new Promise(resolve => setTimeout(resolve, 700));
+    if (mine !== request) return;
+    info = await get("/api/runs/" + id);
+  }
+  if (info.status === "failed") { $("viewer").hidden = true; say("Failed: " + info.error); return; }
+  await analyse();
+}
+
+async function analyse() {
+  const mine = ++request;
+  say("Applying the rules…");
+  const data = await get("/api/runs/" + run + "/result?exercise=" + encodeURIComponent($("exercise").value));
+  if (mine !== request) return;
+  result = data; index = 0; playing = false; $("play").textContent = "Play";
+  $("viewer").hidden = false;
+  say(result.frames.length + " frames");
+  summarise(); buildGraphs(); seek(0);
+}
+
+function summarise() {
+  const s = result.summary;
+  const lines = "total_holds" in s
+    ? ["Holds: " + s.total_holds, "Total: " + s.total_duration_seconds.toFixed(1) + "s"]
+    : ["Reps counted: " + s.total_reps, "Missed: " + Object.values(s.missed).reduce((a, b) => a + b, 0)];
+  if (s.done_right_percent !== null) lines.push("Done right: " + s.done_right_percent + "%");
+  $("summary").textContent = lines.join("  ·  ");
+  const events = [...result.events].sort((a, b) => a.time - b.time);
+  $("events").replaceChildren(...events.map(e => {
+    const item = document.createElement("li");
+    item.className = e.kind;
+    item.textContent = e.time.toFixed(1) + "s  " + e.text;
+    item.onclick = () => jump((e.start + e.time) / 2);
+    return item;
+  }));
+  if (!events.length) $("events").textContent = "Nothing was counted or missed.";
+}
+
+const duration = () => result.frames[result.frames.length - 1].t || 1;
+function frameAt(time) {
+  let low = 0, high = result.frames.length - 1;
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if (result.frames[middle].t <= time) low = middle; else high = middle - 1;
+  }
+  return low;
+}
+function jump(time) { playing = false; $("play").textContent = "Play"; seek(frameAt(time)); }
+
+function seek(to) {
+  index = Math.max(0, Math.min(result.frames.length - 1, to));
+  const frame = result.frames[index];
+  picture.onload = draw;
+  picture.src = "/api/runs/" + run + "/frame/" + index + ".jpg";
+  $("now").textContent = frame.t.toFixed(2) + "s · frame " + index + " · " + frame.state + " · " + frame.feedback;
+  drawTimeline(); drawGraphs();
+}
+
+function draw() {
+  const canvas = $("screen"), c = canvas.getContext("2d"), frame = result.frames[index];
+  canvas.width = picture.width; canvas.height = picture.height;
+  c.drawImage(picture, 0, 0);
+  c.lineWidth = 3;
+  for (const [side, color] of [["left", "#ffd84d"], ["right", "#5ad1ff"]]) {
+    c.strokeStyle = c.fillStyle = color;
+    for (const [a, b] of BONES) {
+      const p = frame.points[side + "_" + a], q = frame.points[side + "_" + b];
+      if (!p || !q || p[2] < 0.5 || q[2] < 0.5) continue;
+      c.beginPath(); c.moveTo(p[0] * canvas.width, p[1] * canvas.height);
+      c.lineTo(q[0] * canvas.width, q[1] * canvas.height); c.stroke();
+      for (const point of [p, q]) {
+        c.beginPath(); c.arc(point[0] * canvas.width, point[1] * canvas.height, 4, 0, 7); c.fill();
+      }
+    }
+  }
+}
+
+function cursor(c, width, height) {
+  const x = result.frames[index].t / duration() * width;
+  c.strokeStyle = "#fff"; c.lineWidth = 1; c.setLineDash([]);
+  c.beginPath(); c.moveTo(x, 0); c.lineTo(x, height); c.stroke();
+}
+
+function drawTimeline() {
+  const canvas = $("timeline"), c = canvas.getContext("2d");
+  c.clearRect(0, 0, canvas.width, canvas.height);
+  for (const e of result.events) {
+    const from = e.start / duration() * canvas.width, to = e.time / duration() * canvas.width;
+    c.fillStyle = COLORS[e.kind];
+    c.fillRect(from, 6, Math.max(to - from - 1, 4), canvas.height - 12);
+  }
+  cursor(c, canvas.width, canvas.height);
+}
+
+function buildGraphs() {
+  $("graphs").replaceChildren(...Object.keys(result.limits).map(name => {
+    const box = document.createElement("div"), title = document.createElement("div");
+    const canvas = document.createElement("canvas");
+    box.className = "graph"; canvas.width = 1100; canvas.height = 130; canvas.dataset.name = name;
+    canvas.onclick = event => jump(event.offsetX / canvas.clientWidth * duration());
+    box.append(title, canvas);
+    return box;
+  }));
+}
+
+function drawGraphs() {
+  for (const canvas of $("graphs").querySelectorAll("canvas")) {
+    const name = canvas.dataset.name, c = canvas.getContext("2d"), limits = result.limits[name];
+    const values = result.frames.map(f => f.values[name]);
+    const known = values.filter(v => v !== null).concat(limits.map(l => l.value));
+    const low = Math.min(...known), high = Math.max(...known), span = high - low || 1;
+    const y = v => canvas.height - 8 - (v - low) / span * (canvas.height - 16);
+    c.clearRect(0, 0, canvas.width, canvas.height);
+    c.font = "11px system-ui";
+    limits.forEach((limit, i) => {
+      c.strokeStyle = c.fillStyle = "#8b94a0"; c.setLineDash([5, 5]);
+      c.beginPath(); c.moveTo(0, y(limit.value)); c.lineTo(canvas.width, y(limit.value)); c.stroke();
+      c.fillText(limit.where + " " + limit.bound + " " + limit.value, 6 + (i % 6) * 180, y(limit.value) - 3);
+    });
+    c.setLineDash([]); c.strokeStyle = "#5ad1ff"; c.lineWidth = 2; c.beginPath();
+    let drawing = false;
+    values.forEach((v, i) => {
+      if (v === null) { drawing = false; return; }
+      const x = result.frames[i].t / duration() * canvas.width;
+      if (drawing) c.lineTo(x, y(v)); else c.moveTo(x, y(v));
+      drawing = true;
+    });
+    c.stroke();
+    cursor(c, canvas.width, canvas.height);
+    const value = result.frames[index].values[name];
+    canvas.previousSibling.textContent = name + ": " + (value === null ? "not visible" : value);
+  }
+}
+
+function tick(time) {
+  if (playing) {
+    clock += (time - last) / 1000 * Number($("speed").value);
+    const next = frameAt(clock);
+    if (next !== index) seek(next);
+    if (clock >= duration()) { playing = false; $("play").textContent = "Play"; }
+  }
+  last = time;
+  requestAnimationFrame(tick);
+}
+
+$("play").onclick = () => {
+  playing = !playing;
+  if (playing && index === result.frames.length - 1) seek(0);
+  clock = result.frames[index].t;
+  $("play").textContent = playing ? "Pause" : "Play";
+};
+$("back").onclick = () => jump(result.frames[Math.max(index - 1, 0)].t);
+$("forward").onclick = () => jump(result.frames[Math.min(index + 1, result.frames.length - 1)].t);
+$("timeline").onclick = e => jump(e.offsetX / $("timeline").clientWidth * duration());
+$("runs").onchange = () => show($("runs").value).catch(e => say(e.message));
+$("exercise").onchange = () => analyse().catch(e => say(e.message));
+$("upload").onsubmit = async event => {
+  event.preventDefault();
+  const file = $("file").files[0];
+  const query = new URLSearchParams({ name: file.name });
+  if ($("fps").value) query.set("fps", $("fps").value);
+  say("Uploading…");
+  try {
+    const { id } = await get("/api/runs?" + query, { method: "POST", headers: { "X-Tester": "1" }, body: file });
+    await listRuns(id);
+  } catch (error) { say("Failed: " + error.message); }
+};
+
+requestAnimationFrame(tick);
+get("/api/exercises").then(names => {
+  $("exercise").replaceChildren(...names.map(n => new Option(n, n)));
+  $("exercise").value = names.includes("push-up") ? "push-up" : names[0];
+  return listRuns();
+}).catch(error => say(error.message));
+</script>
+</body>
+</html>
