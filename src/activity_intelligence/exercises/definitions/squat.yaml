@@ -30,7 +30,8 @@ states:
     # On video, real squats kept the back at 60-83 and stayed down for over 1 second.
     # Bending over to pick up a weight had it at 33-53, for under 0.2 seconds.
     pose:
-      knee: {max: 105}  # Thighs close to level with the floor
+      # On a live video, full squats reached 46-63 and a half squat that must not count 97-99.
+      knee: {max: 90}  # Thighs close to level with the floor
       back: {min: 50}
     min_seconds: 0.2
     previous: lowering
