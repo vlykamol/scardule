@@ -135,6 +135,8 @@ python -m activity_intelligence.devtools.server
 
 Open the address it prints and upload a video. It shows the video with the skeleton, a timeline of counted and missed reps, and graphs of the angles against the limits in the exercise file. Changing the exercise reruns the rules without reading the video again. Under **Edit the exercise file** you can change limits or states, try them on the video, and compare the counts with the saved file. Built-in files are never changed: save your copy under a new name, and it goes to `~/scardule-tester/exercises`. The app can use it with `--exercise-dir ~/scardule-tester/exercises --exercise <name>`.
 
+Under **Scores**, enter the true count for each video once (reps done, or seconds held). **Score all videos** then compares every video with it, shows what it was last time, and, if you have edited an exercise without saving, what your changes would give. Holds match within 1 second.
+
 Videos and their pictures are copied to `~/scardule-tester` (change with `--folder`); delete folders there to free space. Nothing is sent anywhere.
 
 Videos saved with `--record` state 30 frames per second even when the camera delivered fewer. For correct times, enter the real rate: the number of frames divided by the seconds the session ran.

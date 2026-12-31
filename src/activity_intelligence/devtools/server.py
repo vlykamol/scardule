@@ -16,20 +16,21 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import SplitResult, parse_qs, urlsplit
 
 from ..exercises import available_exercises
 from ..pose.interface import PoseEstimator
 from ..tracking.definition import DefinitionError, load_definition_text
 from .analyze import evaluate, read_video
 from .exercise_files import ExerciseFiles
+from .scores import score_all
 
 logger = logging.getLogger(__name__)
 
 PAGE = Path(__file__).with_name("page.html")
 MAX_UPLOAD = 1_000_000_000  # Bytes
 MAX_EXERCISE = 100_000  # Bytes
-RUN_PATH = re.compile(r"/api/runs/([0-9a-f]{12})(/result|/frame/(\d+)\.jpg)?")
+RUN_PATH = re.compile(r"/api/runs/([0-9a-f]{12})(/result|/truth|/frame/(\d+)\.jpg)?")
 EXERCISE_PATH = re.compile(r"/api/exercises/([a-z0-9-]+)")
 
 
@@ -46,6 +47,7 @@ class VideoStore:
         self.folder = folder
         self.estimator = estimator
         self._one_at_a_time = threading.Lock()
+        self._changing = threading.Lock()  # For edits to a finished run
         folder.mkdir(parents=True, exist_ok=True)
         for run in self.runs():  # Left unfinished when the server last stopped
             if run["status"] in ("waiting", "reading"):
@@ -96,6 +98,14 @@ class VideoStore:
         partial = folder / "info.tmp"
         partial.write_text(json.dumps(info), encoding="utf-8")
         partial.replace(folder / "info.json")  # Never leaves a half-written file to be read
+
+    def change(self, run_id: str, **values: Any) -> None:
+        """Add to what is known about a video that has been read."""
+        with self._changing:
+            info = self.info(run_id)
+            if info is None or info["status"] != "ready":
+                raise ValueError("The video is not ready yet")
+            self._save({**info, **values})
 
     def info(self, run_id: str) -> dict | None:
         path = self.folder / run_id / "info.json"
@@ -182,24 +192,55 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if not self._local():
             return
-        url = urlsplit(self.path)
-        match = RUN_PATH.fullmatch(url.path)
         # A browser will not let another website send this header here
         if self.headers.get("X-Tester") != "1":
             self.send_error(HTTPStatus.FORBIDDEN)
             return
         try:
-            if url.path == "/api/runs":
-                self._json({"id": self._upload(parse_qs(url.query))}, 201)
-            elif url.path == "/api/exercises":
-                self._json({"name": self.server.exercises.save(self._text())}, 201)
-            elif match and match[2] == "/result" and (info := self.server.store.info(match[1])):
-                self._try(info, self.server.store.folder / match[1])
-            else:
-                self.send_error(HTTPStatus.NOT_FOUND)
+            self._post(urlsplit(self.path))
         except (ValueError, OSError) as error:  # DefinitionError is a ValueError
             self.close_connection = True
             self._json({"error": str(error)}, 400)
+
+    def _post(self, url: SplitResult) -> None:
+        store = self.server.store
+        match = RUN_PATH.fullmatch(url.path)
+        info = store.info(match[1]) if match else None
+        if url.path == "/api/runs":
+            self._json({"id": self._upload(parse_qs(url.query))}, 201)
+        elif url.path == "/api/exercises":
+            self._json({"name": self.server.exercises.save(self._text())}, 201)
+        elif url.path == "/api/score":
+            self._score()
+        elif match and info and match[2] == "/result":
+            self._try(info, store.folder / match[1])
+        elif match and info and match[2] == "/truth":
+            self._truth(match[1])
+        else:
+            self.send_error(HTTPStatus.NOT_FOUND)
+
+    def _truth(self, run_id: str) -> None:
+        """Note what really happened in a video: reps done, or seconds held."""
+        sent = json.loads(self._text())
+        exercise, expected = sent.get("exercise"), sent.get("expected")
+        if exercise not in available_exercises():
+            raise ValueError(f"Unknown exercise {exercise!r}")
+        if isinstance(expected, bool) or not isinstance(expected, int | float) or expected < 0:
+            raise ValueError("The true count must be a number, 0 or more")
+        truth = {"exercise": exercise, "expected": expected}
+        self.server.store.change(run_id, truth=truth, last=None)
+        self._json(truth)
+
+    def _score(self) -> None:
+        """Score every video, and also with the exercise being edited if one is sent."""
+        length = int(self.headers.get("Content-Length", 0))
+        edited = load_definition_text(self._text()) if length else None
+        store = self.server.store
+        rows = score_all(store.folder, store.runs(), edited)
+        for row in rows:  # Remembered, to show what a later change did
+            if "saved" in row:
+                store.change(row["id"], last=row["saved"])
+        self._json(rows)
 
     def _text(self) -> str:
         length = int(self.headers.get("Content-Length", 0))

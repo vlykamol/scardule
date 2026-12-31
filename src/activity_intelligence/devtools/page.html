@@ -28,6 +28,9 @@
   .muted { color: #9aa3ad; }
   textarea { width: 100%; box-sizing: border-box; height: 380px; font: 12px/1.45 ui-monospace, monospace;
     background: #1a1f26; color: inherit; border: 1px solid #3a424d; border-radius: 6px; padding: 8px; }
+  table { border-collapse: collapse; width: 100%; } td, th { text-align: left; padding: 4px 8px;
+    border-bottom: 1px solid #2b323c; } tbody tr { cursor: pointer; }
+  .good { color: #6fd193; } .bad { color: #ff8b8b; }
   #message { white-space: pre-wrap; } #message.wrong { color: #ff8b8b; }
 </style>
 </head>
@@ -62,6 +65,19 @@
     </div>
     <div><div id="summary"></div><ul id="events"></ul></div>
   </div>
+  <details id="scores">
+    <summary>Scores: compare every video with the true count</summary>
+    <div class="row">
+      <label>True count for this video (reps, or seconds held) <input id="truth" type="number" min="0" step="any" style="width: 90px"></label>
+      <button id="keep" type="button">Save true count</button>
+      <button id="score" type="button">Score all videos</button>
+      <span id="scored" class="muted"></span>
+    </div>
+    <p class="muted">The true count belongs to the exercise selected above. If you have changed the exercise file
+      below without saving, its videos are scored with your changes too.</p>
+    <table><thead><tr><th>Video</th><th>Exercise</th><th>True</th><th>Last time</th><th>Now</th><th>Your changes</th></tr></thead>
+      <tbody id="rows"></tbody></table>
+  </details>
   <details id="editor">
     <summary>Edit the exercise file</summary>
     <p class="muted">Try it on this video before saving. To keep a changed built-in exercise, give it a new name.
@@ -103,8 +119,13 @@ async function show(id) {
   const mine = ++request;
   run = id; playing = false; $("play").textContent = "Play";
   let info = await get("/api/runs/" + id);
+  $("truth").value = info.truth ? info.truth.expected : "";
+  if (info.truth && !edited() && $("exercise").value !== info.truth.exercise) {
+    $("exercise").value = info.truth.exercise;
+    await loadText();
+  }
   const prefix = [...$("exercise").options].map(o => o.value).find(n => info.name.startsWith(n));
-  if (prefix && prefix !== $("exercise").value && !edited()) {
+  if (!info.truth && prefix && prefix !== $("exercise").value && !edited()) {
     $("exercise").value = prefix;
     await loadText();
   }
@@ -190,6 +211,37 @@ async function listExercises(selected) {
   const names = await get("/api/exercises");
   $("exercise").replaceChildren(...names.map(n => new Option(n, n)));
   $("exercise").value = selected;
+}
+
+async function keepTruth() {
+  if ($("truth").value === "") throw new Error("Enter a number first");
+  const body = JSON.stringify({ exercise: $("exercise").value, expected: Number($("truth").value) });
+  await get("/api/runs/" + run + "/truth", { method: "POST", headers: { "X-Tester": "1" }, body });
+  $("scored").textContent = "Saved.";
+}
+
+function cell(text, ok) {
+  const td = document.createElement("td");
+  td.textContent = text ?? "–";
+  if (ok !== undefined) td.className = ok ? "good" : "bad";
+  return td;
+}
+
+async function scoreAll() {
+  $("scored").textContent = "Scoring…";
+  const rows = await get("/api/score", { method: "POST", headers: { "X-Tester": "1" }, body: edited() ? $("text").value : "" });
+  $("rows").replaceChildren(...rows.map(r => {
+    const line = document.createElement("tr");
+    line.append(cell(r.name), cell(r.exercise), cell(r.expected), cell(r.before),
+      cell(r.error ?? r.saved, r.error ? false : r.ok), cell(r.yours, r.yours_ok));
+    line.onclick = () => { $("runs").value = r.id; show(r.id).catch(e => say(e.message)); };
+    return line;
+  }));
+  const right = key => rows.filter(r => r[key]).length;
+  let text = rows.length ? right("ok") + " of " + rows.length + " match" : "No video has a true count yet.";
+  const tried = rows.filter(r => "yours" in r);
+  if (tried.length) text += "; with your changes " + tried.filter(r => r.yours_ok).length + " of " + tried.length + " (those were " + tried.filter(r => r.ok).length + ")";
+  $("scored").textContent = text;
 }
 
 const duration = () => result.frames[result.frames.length - 1].t || 1;
@@ -310,6 +362,8 @@ $("forward").onclick = () => jump(result.frames[Math.min(index + 1, result.frame
 $("timeline").onclick = e => jump(e.offsetX / $("timeline").clientWidth * duration());
 $("runs").onchange = () => show($("runs").value).catch(e => say(e.message));
 $("exercise").onchange = () => loadText().then(analyse).catch(e => say(e.message));
+$("keep").onclick = () => keepTruth().catch(e => { $("scored").textContent = e.message; });
+$("score").onclick = () => scoreAll().catch(e => { $("scored").textContent = e.message; });
 $("try").onclick = () => tryText().catch(e => tell(e.message, true));
 $("save").onclick = () => saveText().catch(e => tell(e.message, true));
 $("revert").onclick = () => loadText().then(analyse).catch(e => tell(e.message, true));
