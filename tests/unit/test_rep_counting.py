@@ -31,7 +31,10 @@ def push_up_pose(
     shoulder_y = 0.75 if lying else 0.45 + 0.30 * bend
     points = {
         "shoulder": (0.30, shoulder_y),
-        "elbow": (0.20, shoulder_y + 0.02) if lying else (0.30, shoulder_y + 0.15),
+        # A bending arm points its elbow back, towards the feet
+        "elbow": (0.20, shoulder_y + 0.02)
+        if lying
+        else (0.30 + 0.15 * bend, (shoulder_y + 0.8) / 2),
         "wrist": (0.10, shoulder_y + 0.05) if lying else (0.30, 0.80),
         "hip": (0.48, (shoulder_y + 0.80) / 2),
         "knee": (0.60, 0.75),
@@ -105,6 +108,21 @@ def test_counts_realistic_push_ups(deepest, expected):
     reps = push_ups.exercise.rep_events
     assert len(reps) == expected
     assert all(rep.max_depth == pytest.approx(deepest) for rep in reps)
+
+
+def test_a_bent_arm_with_the_shoulders_still_high_is_a_half_push_up():
+    """The elbow angle alone would pass: seen on video as half reps counting."""
+    push_ups = PushUps()
+    for angle in push_up_angles(100, reps=3):
+        pose = push_up_pose(angle, push_ups.now)
+        for side in ("left", "right"):
+            elbow = pose.landmarks[f"{side}_elbow"]
+            elbow.x = 0.30  # Straight below the shoulder, so the shoulder is far above the hand
+        push_ups.exercise.process_frame(pose)
+        push_ups.now += FRAME
+
+    assert push_ups.summary["total_reps"] == 0
+    assert push_ups.summary["missed"] == {"go lower": 3}
 
 
 @pytest.mark.parametrize("where", ["lying", "standing"])

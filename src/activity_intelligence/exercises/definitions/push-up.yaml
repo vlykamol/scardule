@@ -34,6 +34,11 @@ states:
   bottom:
     pose:
       elbow: {max: 110}  # Full push-ups on video reached 55-100, for at least 0.43s
+      # The elbow angle alone lets half reps through: on video they reached 96-103, inside
+      # the range of real ones. The shoulders must also come down close to the hands: arm_drop
+      # was 0.45 or less in full push-ups on the floor and 0.51-0.56 in half ones. This does
+      # not work with the hands raised, on kettlebells or handles.
+      arm_drop: {max: 0.5}
     min_seconds: 0.2
     previous: lowering
     next: rising
