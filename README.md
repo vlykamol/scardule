@@ -117,6 +117,7 @@ Use `--db`: the default, `activity_intelligence.db`, is a file tracked by Git in
 
 **Camera position:** 2–3 metres away, from the side or a slight diagonal, with your head to your ankles in frame.
 
+- **Push-ups:** hands on the floor. With them raised on kettlebells or handles, reps are not counted.
 - **Pull-ups:** from the front or back, with your hands, shoulders and hips in frame the whole time. A pull-up counts when your elbows bend to about a right angle and your shoulders come up close to your hands.
 - **Crunches:** from the side, with the camera low, your knees bent and your feet still. Very gentle crunches are not counted.
 - **Side planks:** facing the camera, with both shoulders in frame. The limits come from very little footage so far, so check the time with a stopwatch.
