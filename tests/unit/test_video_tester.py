@@ -13,6 +13,7 @@ import pytest
 
 from activity_intelligence.core.types import Landmark, PoseResult
 from activity_intelligence.devtools.analyze import evaluate, read_video
+from activity_intelligence.devtools.scores import matches
 from activity_intelligence.devtools.server import LocalServer, VideoStore
 from activity_intelligence.exercises import registry
 from activity_intelligence.pose.interface import PoseEstimator
@@ -193,6 +194,44 @@ def test_a_mistake_in_an_exercise_is_explained(server, tmp_path):
     assert status == 400 and "small letters" in reply["error"]
     assert fetch(f"{server}/api/exercises", b"name: x")[0] == 403
     assert fetch(f"{server}/api/exercises/nothing")[0] == 404
+
+
+def test_scores_compare_every_video_with_its_true_count(server, tmp_path):
+    first, second = uploaded(server, tmp_path), uploaded(server, tmp_path)
+    assert post(f"{server}/api/score", "") == (200, [])
+    for run, expected in ((first, 1), (second, 3)):
+        truth = json.dumps({"exercise": "squat", "expected": expected})
+        assert post(f"{run}/truth", truth)[0] == 200
+
+    rows = post(f"{server}/api/score", "")[1]
+    assert sorted((r["expected"], r["saved"], r["ok"], r["before"]) for r in rows) == [
+        (1, 1, True, None),
+        (3, 1, False, None),
+    ]
+
+    original = json.loads(fetch(f"{server}/api/exercises/squat")[1])["text"]
+    stricter = original.replace("knee: {max: 105}", "knee: {max: 20}")
+    rows = post(f"{server}/api/score", stricter)[1]
+    assert [(r["yours"], r["yours_ok"], r["before"]) for r in rows] == [(0, False, 1)] * 2
+
+
+def test_a_hold_matches_within_a_second():
+    assert matches(30, 29.2, hold=True)
+    assert not matches(30, 28.9, hold=True)
+    assert not matches(10, 9, hold=False)
+
+
+@pytest.mark.parametrize(
+    "truth",
+    [
+        '{"exercise": "nothing", "expected": 1}',
+        '{"exercise": "squat", "expected": -1}',
+        '{"exercise": "squat", "expected": "ten"}',
+        "not json",
+    ],
+)
+def test_a_true_count_that_makes_no_sense_is_refused(server, tmp_path, truth):
+    assert post(f"{uploaded(server, tmp_path)}/truth", truth)[0] == 400
 
 
 def test_a_run_cut_off_by_a_restart_is_marked_failed(tmp_path):
