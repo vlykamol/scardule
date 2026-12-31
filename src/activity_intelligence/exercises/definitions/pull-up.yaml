@@ -7,8 +7,6 @@ measurements:
   elbow: {angle: [shoulder, elbow, wrist]}
   # 1 = arms pointing straight up, 0 = hands level with the shoulders
   arms_up: {drop: [wrist, shoulder], relative_to: [shoulder, elbow, wrist]}
-  # Above 0 when the mouth is higher than the wrists
-  chin_height: {drop: [mouth, wrist], relative_to: [shoulder, elbow, wrist]}
   hip_height: {y: [hip]}  # Smaller is higher in the picture
   body: {tilt: [shoulder, hip]}  # 90 = upright
 
@@ -30,16 +28,19 @@ states:
     previous: hang
     next: top
   top:
-    # Letting go of the bar also brings the hands below the mouth, but the hips go down.
+    # Judged by the arms, not the chin: with the camera below the bar, the face cannot be
+    # compared reliably with the hands. On video, real pull-ups bent the elbows to 96 or less
+    # and left the shoulders at most 0.23 below the hands. Half pulls: 110 or more, and 0.69.
+    # Bending or letting go can look like this too, but then the hips do not go up.
     # On video, real pull-ups raised the hips by 0.2-0.4 of the picture's height.
     pose:
-      elbow: {max: 115}
-      chin_height: {min: 0.05}
+      elbow: {max: 100}
+      arms_up: {max: 0.35}  # Shoulders close to the hands
       hip_height: {max_change: -0.05}
     min_seconds: 0.1
     previous: pulling
     next: lowering
-    missed: pull higher, chin over the bar
+    missed: pull higher
   lowering:
     pose:
       elbow: {min: 120}
