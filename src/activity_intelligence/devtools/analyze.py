@@ -14,9 +14,9 @@ from typing import Any
 import cv2
 
 from ..core.types import ExerciseStatus, Landmark, PoseResult
-from ..exercises import HoldExercise, create_exercise
+from ..exercises import Exercise, HoldExercise, StateExercise, create_exercise
 from ..pose.interface import PoseEstimator
-from ..tracking.definition import ExerciseDefinition
+from ..tracking.definition import AnyDefinition, ExerciseDefinition, HoldDefinition
 
 START = datetime(2000, 1, 1)
 FRAME_WIDTH = 640  # Saved pictures are only for looking at; poses use the full frame
@@ -75,10 +75,19 @@ def read_video(
     return len(poses)
 
 
-def evaluate(run_dir: Path, exercise_name: str) -> dict[str, Any]:
-    """Apply an exercise to saved poses, noting what happened at every frame."""
+def evaluate(run_dir: Path, chosen: str | AnyDefinition) -> dict[str, Any]:
+    """Apply an exercise to saved poses, noting what happened at every frame.
+
+    `chosen` is the name of a known exercise, or a definition that is being edited.
+    """
     saved = json.loads((run_dir / "poses.json").read_text(encoding="utf-8"))
-    exercise = create_exercise(exercise_name)
+    exercise: Exercise
+    if isinstance(chosen, str):
+        exercise = create_exercise(chosen)
+    elif isinstance(chosen, HoldDefinition):
+        exercise = HoldExercise(chosen)
+    else:
+        exercise = StateExercise(chosen)
     definition: Any = exercise.definition  # type: ignore[attr-defined]
 
     frames: list[dict] = []

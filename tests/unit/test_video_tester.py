@@ -14,6 +14,7 @@ import pytest
 from activity_intelligence.core.types import Landmark, PoseResult
 from activity_intelligence.devtools.analyze import evaluate, read_video
 from activity_intelligence.devtools.server import LocalServer, VideoStore
+from activity_intelligence.exercises import registry
 from activity_intelligence.pose.interface import PoseEstimator
 
 FPS = 10
@@ -133,6 +134,65 @@ def test_upload_then_see_the_result(server, tmp_path):
     assert fetch(f"{run}/frame/0.jpg")[1][:2] == b"\xff\xd8"
     assert fetch(f"{run}/frame/999.jpg")[0] == 404
     assert b"Exercise video tester" in fetch(server + "/")[1]
+
+
+@pytest.fixture
+def forget_new_exercises():
+    """Saving registers an exercise for the whole program, so remove it again."""
+    before = dict(registry._REGISTRY)
+    yield
+    registry._REGISTRY.clear()
+    registry._REGISTRY.update(before)
+
+
+def uploaded(server, tmp_path):
+    video = make_video(tmp_path / "squat.mp4").read_bytes()
+    body = fetch(f"{server}/api/runs?name=squat.mp4", video, {"X-Tester": "1"})[1]
+    run = f"{server}/api/runs/{json.loads(body)['id']}"
+    for _ in range(100):
+        if json.loads(fetch(run)[1])["status"] == "ready":
+            return run
+        time.sleep(0.05)
+    raise AssertionError("The video was never ready")
+
+
+def post(url, text):
+    status, body = fetch(url, text.encode(), {"X-Tester": "1"})
+    return status, json.loads(body)
+
+
+def test_edit_try_and_save_an_exercise(server, tmp_path, forget_new_exercises):
+    run = uploaded(server, tmp_path)
+    original = json.loads(fetch(f"{server}/api/exercises/squat")[1])["text"]
+    # The test figure never reaches a knee angle this small
+    stricter = original.replace("knee: {max: 105}", "knee: {max: 20}")
+    assert stricter != original
+
+    status, result = post(f"{run}/result", stricter)
+    assert (status, result["summary"]["total_reps"]) == (200, 0)
+    assert json.loads(fetch(f"{server}/api/exercises/squat")[1])["text"] == original
+
+    status, reply = post(f"{server}/api/exercises", stricter)
+    assert status == 400 and "built in" in reply["error"]
+
+    mine = stricter.replace("name: squat\n", "name: deep-squat\n")
+    assert post(f"{server}/api/exercises", mine) == (201, {"name": "deep-squat"})
+    assert post(f"{server}/api/exercises", mine)[0] == 201  # Saving again replaces it
+    assert "deep-squat" in json.loads(fetch(f"{server}/api/exercises")[1])
+    assert json.loads(fetch(f"{server}/api/exercises/deep-squat")[1])["text"] == mine
+    saved = tmp_path / "runs" / "exercises" / "deep-squat.yaml"
+    assert saved.read_text() == mine
+
+
+def test_a_mistake_in_an_exercise_is_explained(server, tmp_path):
+    run = uploaded(server, tmp_path)
+    for url in (f"{run}/result", f"{server}/api/exercises"):
+        status, reply = post(url, "name: squat\nmet: [")
+        assert status == 400 and "cannot read" in reply["error"]
+    status, reply = post(f"{server}/api/exercises", "name: ../../evil\n")
+    assert status == 400 and "small letters" in reply["error"]
+    assert fetch(f"{server}/api/exercises", b"name: x")[0] == 403
+    assert fetch(f"{server}/api/exercises/nothing")[0] == 404
 
 
 def test_a_run_cut_off_by_a_restart_is_marked_failed(tmp_path):

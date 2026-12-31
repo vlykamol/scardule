@@ -18,15 +18,19 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from ..exercises import available_exercises, load_exercise_folder
+from ..exercises import available_exercises
 from ..pose.interface import PoseEstimator
+from ..tracking.definition import DefinitionError, load_definition_text
 from .analyze import evaluate, read_video
+from .exercise_files import ExerciseFiles
 
 logger = logging.getLogger(__name__)
 
 PAGE = Path(__file__).with_name("page.html")
 MAX_UPLOAD = 1_000_000_000  # Bytes
+MAX_EXERCISE = 100_000  # Bytes
 RUN_PATH = re.compile(r"/api/runs/([0-9a-f]{12})(/result|/frame/(\d+)\.jpg)?")
+EXERCISE_PATH = re.compile(r"/api/exercises/([a-z0-9-]+)")
 
 
 def _mediapipe() -> PoseEstimator:
@@ -105,9 +109,10 @@ class VideoStore:
 class LocalServer(ThreadingHTTPServer):
     """A server for `store` on this computer only. Port 0 picks a free one."""
 
-    def __init__(self, store: VideoStore, port: int):
+    def __init__(self, store: VideoStore, port: int, exercises: ExerciseFiles | None = None):
         super().__init__(("127.0.0.1", port), _Handler)
         self.store = store
+        self.exercises = exercises or ExerciseFiles(store.folder / "exercises")
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -146,6 +151,10 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(list(available_exercises()))
         elif url.path == "/api/runs":
             self._json(self.server.store.runs())
+        elif (name := EXERCISE_PATH.fullmatch(url.path)) and (
+            text := self.server.exercises.read(name[1])
+        ) is not None:
+            self._json({"text": text})
         elif match and (info := self.server.store.info(match[1])):
             self._run(info, match, parse_qs(url.query))
         else:
@@ -174,15 +183,37 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._local():
             return
         url = urlsplit(self.path)
+        match = RUN_PATH.fullmatch(url.path)
         # A browser will not let another website send this header here
-        if url.path != "/api/runs" or self.headers.get("X-Tester") != "1":
+        if self.headers.get("X-Tester") != "1":
             self.send_error(HTTPStatus.FORBIDDEN)
             return
         try:
-            self._json({"id": self._upload(parse_qs(url.query))}, 201)
-        except ValueError as error:
+            if url.path == "/api/runs":
+                self._json({"id": self._upload(parse_qs(url.query))}, 201)
+            elif url.path == "/api/exercises":
+                self._json({"name": self.server.exercises.save(self._text())}, 201)
+            elif match and match[2] == "/result" and (info := self.server.store.info(match[1])):
+                self._try(info, self.server.store.folder / match[1])
+            else:
+                self.send_error(HTTPStatus.NOT_FOUND)
+        except (ValueError, OSError) as error:  # DefinitionError is a ValueError
             self.close_connection = True
             self._json({"error": str(error)}, 400)
+
+    def _text(self) -> str:
+        length = int(self.headers.get("Content-Length", 0))
+        if not 0 < length <= MAX_EXERCISE:
+            raise DefinitionError("The exercise file is empty or too large")
+        return self.rfile.read(length).decode("utf-8")
+
+    def _try(self, info: dict, run_dir: Path) -> None:
+        """Run an exercise that is being edited, without saving it."""
+        definition = load_definition_text(self._text())
+        if info["status"] != "ready":
+            self._json({"error": "The video is not ready yet"}, 409)
+        else:
+            self._json(evaluate(run_dir, definition))
 
     def _upload(self, query: dict[str, list[str]]) -> str:
         length = int(self.headers.get("Content-Length", 0))
@@ -204,13 +235,16 @@ def main() -> None:
         default=Path.home() / "scardule-tester",
         help="Where uploaded videos are kept (default: ~/scardule-tester)",
     )
-    parser.add_argument("--exercise-dir", type=Path, help="Folder with your own exercise files")
+    parser.add_argument(
+        "--exercise-dir",
+        type=Path,
+        help="Folder for your own exercise files (default: exercises, inside --folder)",
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s - %(message)s")
-    if args.exercise_dir:
-        load_exercise_folder(args.exercise_dir)
-
-    server = LocalServer(VideoStore(args.folder), args.port)
+    store = VideoStore(args.folder)
+    exercises = ExerciseFiles(args.exercise_dir or args.folder / "exercises")
+    server = LocalServer(store, args.port, exercises)
     print(f"Open http://127.0.0.1:{server.server_port}  (Ctrl+C to stop)", flush=True)
     try:
         server.serve_forever()

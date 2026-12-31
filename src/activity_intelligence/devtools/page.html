@@ -26,6 +26,9 @@
   .counted { border-color: #4caf72; } .poor { border-color: #e0a93b; }
   .missed { border-color: #e05a5a; }
   .muted { color: #9aa3ad; }
+  textarea { width: 100%; box-sizing: border-box; height: 380px; font: 12px/1.45 ui-monospace, monospace;
+    background: #1a1f26; color: inherit; border: 1px solid #3a424d; border-radius: 6px; padding: 8px; }
+  #message { white-space: pre-wrap; } #message.wrong { color: #ff8b8b; }
 </style>
 </head>
 <body>
@@ -59,6 +62,18 @@
     </div>
     <div><div id="summary"></div><ul id="events"></ul></div>
   </div>
+  <details id="editor">
+    <summary>Edit the exercise file</summary>
+    <p class="muted">Try it on this video before saving. To keep a changed built-in exercise, give it a new name.
+      The format is explained in docs/creating-exercises.md.</p>
+    <textarea id="text" spellcheck="false" aria-label="Exercise file"></textarea>
+    <div class="row">
+      <button id="try" type="button">Try on this video</button>
+      <button id="save" type="button">Save</button>
+      <button id="revert" type="button">Undo my changes</button>
+    </div>
+    <p id="message"></p>
+  </details>
   <p class="muted">Graphs: the dashed lines are the limits in the exercise file. Click to jump.</p>
   <div id="graphs"></div>
 </main>
@@ -66,7 +81,7 @@
 const $ = id => document.getElementById(id);
 const COLORS = { counted: "#4caf72", poor: "#e0a93b", missed: "#e05a5a" };
 const BONES = [["shoulder","elbow"],["elbow","wrist"],["shoulder","hip"],["hip","knee"],["knee","ankle"]];
-let result = null, run = null, index = 0, playing = false, clock = 0, last = 0, request = 0;
+let savedText = "", savedLine = "", result = null, run = null, index = 0, playing = false, clock = 0, last = 0, request = 0;
 const picture = new Image();
 
 async function get(url, options) {
@@ -89,7 +104,10 @@ async function show(id) {
   run = id; playing = false; $("play").textContent = "Play";
   let info = await get("/api/runs/" + id);
   const prefix = [...$("exercise").options].map(o => o.value).find(n => info.name.startsWith(n));
-  if (prefix) $("exercise").value = prefix;
+  if (prefix && prefix !== $("exercise").value && !edited()) {
+    $("exercise").value = prefix;
+    await loadText();
+  }
   while (info.status === "waiting" || info.status === "reading") {
     $("viewer").hidden = true;
     say("Reading the video: " + info.done + (info.total ? " of " + info.total : "") + " frames");
@@ -106,19 +124,27 @@ async function analyse() {
   say("Applying the rules…");
   const data = await get("/api/runs/" + run + "/result?exercise=" + encodeURIComponent($("exercise").value));
   if (mine !== request) return;
+  present(data);
+  savedLine = countLine(data.summary);
+}
+
+function present(data) {
   result = data; index = 0; playing = false; $("play").textContent = "Play";
   $("viewer").hidden = false;
   say(result.frames.length + " frames");
   summarise(); buildGraphs(); seek(0);
 }
 
-function summarise() {
-  const s = result.summary;
+function countLine(s) {
   const lines = "total_holds" in s
     ? ["Holds: " + s.total_holds, "Total: " + s.total_duration_seconds.toFixed(1) + "s"]
     : ["Reps counted: " + s.total_reps, "Missed: " + Object.values(s.missed).reduce((a, b) => a + b, 0)];
   if (s.done_right_percent !== null) lines.push("Done right: " + s.done_right_percent + "%");
-  $("summary").textContent = lines.join("  ·  ");
+  return lines.join("  ·  ");
+}
+
+function summarise() {
+  $("summary").textContent = countLine(result.summary);
   const events = [...result.events].sort((a, b) => a.time - b.time);
   $("events").replaceChildren(...events.map(e => {
     const item = document.createElement("li");
@@ -128,6 +154,42 @@ function summarise() {
     return item;
   }));
   if (!events.length) $("events").textContent = "Nothing was counted or missed.";
+}
+
+const edited = () => $("text").value !== savedText;
+function tell(text, wrong) { $("message").textContent = text; $("message").className = wrong ? "wrong" : "muted"; }
+
+async function loadText() {
+  const name = $("exercise").value;
+  const { text } = await get("/api/exercises/" + name);
+  $("text").value = text;
+  savedText = $("text").value;
+  tell("");
+}
+
+const send = url => get(url, { method: "POST", headers: { "X-Tester": "1" }, body: $("text").value });
+
+async function tryText() {
+  const mine = ++request;
+  tell("Running…");
+  const data = await send("/api/runs/" + run + "/result");
+  if (mine !== request) return;
+  present(data);
+  tell("Showing your changes, not saved.\nYours: " + countLine(data.summary) + "\nSaved file: " + savedLine);
+}
+
+async function saveText() {
+  const { name } = await send("/api/exercises");
+  await listExercises(name);
+  savedText = $("text").value;
+  await analyse();
+  tell("Saved " + name + ".");
+}
+
+async function listExercises(selected) {
+  const names = await get("/api/exercises");
+  $("exercise").replaceChildren(...names.map(n => new Option(n, n)));
+  $("exercise").value = selected;
 }
 
 const duration = () => result.frames[result.frames.length - 1].t || 1;
@@ -247,7 +309,10 @@ $("back").onclick = () => jump(result.frames[Math.max(index - 1, 0)].t);
 $("forward").onclick = () => jump(result.frames[Math.min(index + 1, result.frames.length - 1)].t);
 $("timeline").onclick = e => jump(e.offsetX / $("timeline").clientWidth * duration());
 $("runs").onchange = () => show($("runs").value).catch(e => say(e.message));
-$("exercise").onchange = () => analyse().catch(e => say(e.message));
+$("exercise").onchange = () => loadText().then(analyse).catch(e => say(e.message));
+$("try").onclick = () => tryText().catch(e => tell(e.message, true));
+$("save").onclick = () => saveText().catch(e => tell(e.message, true));
+$("revert").onclick = () => loadText().then(analyse).catch(e => tell(e.message, true));
 $("upload").onsubmit = async event => {
   event.preventDefault();
   const file = $("file").files[0];
@@ -261,11 +326,7 @@ $("upload").onsubmit = async event => {
 };
 
 requestAnimationFrame(tick);
-get("/api/exercises").then(names => {
-  $("exercise").replaceChildren(...names.map(n => new Option(n, n)));
-  $("exercise").value = names.includes("push-up") ? "push-up" : names[0];
-  return listRuns();
-}).catch(error => say(error.message));
+listExercises("push-up").then(loadText).then(() => listRuns()).catch(error => say(error.message));
 </script>
 </body>
 </html>

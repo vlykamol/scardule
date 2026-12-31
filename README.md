@@ -132,7 +132,9 @@ A web page on your computer for seeing why a video's reps were or were not count
 python -m activity_intelligence.devtools.server
 ```
 
-Open the address it prints and upload a video. It shows the video with the skeleton, a timeline of counted and missed reps, and graphs of the angles against the limits in the exercise file. Changing the exercise reruns the rules without reading the video again. Videos and their pictures are copied to `~/scardule-tester` (change with `--folder`); delete folders there to free space. Nothing is sent anywhere.
+Open the address it prints and upload a video. It shows the video with the skeleton, a timeline of counted and missed reps, and graphs of the angles against the limits in the exercise file. Changing the exercise reruns the rules without reading the video again. Under **Edit the exercise file** you can change limits or states, try them on the video, and compare the counts with the saved file. Built-in files are never changed: save your copy under a new name, and it goes to `~/scardule-tester/exercises`. The app can use it with `--exercise-dir ~/scardule-tester/exercises --exercise <name>`.
+
+Videos and their pictures are copied to `~/scardule-tester` (change with `--folder`); delete folders there to free space. Nothing is sent anywhere.
 
 Videos saved with `--record` state 30 frames per second even when the camera delivered fewer. For correct times, enter the real rate: the number of frames divided by the seconds the session ran.
 

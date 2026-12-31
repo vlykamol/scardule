@@ -184,14 +184,23 @@ def load_definition(path: str | Path) -> AnyDefinition:
     """
     path = Path(path)
     try:
-        # _StrictLoader is a SafeLoader, so a file can only hold plain data
-        data = yaml.load(path.read_text(encoding="utf-8"), Loader=_StrictLoader)  # noqa: S506 # nosec B506
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
         raise DefinitionError(f"{path}: cannot read exercise file: {error}") from error
     try:
-        return parse_definition(data)
+        return load_definition_text(text)
     except DefinitionError as error:
         raise DefinitionError(f"{path}: {error}") from error
+
+
+def load_definition_text(text: str) -> AnyDefinition:
+    """Check the text of an exercise file and build the definition."""
+    try:
+        # _StrictLoader is a SafeLoader, so a file can only hold plain data
+        data = yaml.load(text, Loader=_StrictLoader)  # noqa: S506 # nosec B506
+    except yaml.YAMLError as error:
+        raise DefinitionError(f"cannot read exercise file: {error}") from error
+    return parse_definition(data)
 
 
 def parse_definition(data: Any) -> AnyDefinition:
