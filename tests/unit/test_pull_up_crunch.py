@@ -71,7 +71,7 @@ def arms(elbow_angle, shoulder_y, hands_y, swing=0.0):
 
 
 def hanging(pull, swing=0.0):
-    """On the bar. pull = 0 is a dead hang, 1 has the chin over the bar."""
+    """On the bar. pull = 0 is a dead hang, 1 has the shoulders up by the hands."""
     return arms(170 - 100 * pull, BAR + 0.02 + 0.28 * (1 - pull), BAR, swing * pull)
 
 
@@ -84,7 +84,7 @@ def standing(hands):
     ("peak", "swing", "expected"),
     [
         pytest.param(1.0, 0.0, (3, 3, {}), id="full pull-ups"),
-        pytest.param(0.65, 0.0, (0, 0, {"pull higher, chin over the bar": 3}), id="half pull-ups"),
+        pytest.param(0.65, 0.0, (0, 0, {"pull higher": 3}), id="half pull-ups"),
         pytest.param(0.0, 0.0, (0, 0, {}), id="dead hang"),
         pytest.param(1.0, 0.35, (3, 0, {}), id="swinging counts, but not as done right"),
     ],
@@ -94,6 +94,34 @@ def test_pull_ups(peak, swing, expected):
     for pull in there_and_back(peak) * 3:
         person.show(*hanging(pull, swing))
     assert person.result == expected
+
+
+@pytest.mark.parametrize("face", ["below the hands", "never seen"])
+def test_the_face_does_not_decide_a_pull_up(face):
+    person = Person("pull-up")
+    for pull in there_and_back(1.0) * 3:
+        image, world = hanging(pull)
+        if face == "never seen":
+            del image["left_mouth"]
+        else:
+            image["left_mouth"] = Landmark(0.45, image["left_shoulder"].y, 0.0, 0.9)
+        person.show(image, world)
+    assert person.result == (3, 3, {})
+
+
+@pytest.mark.parametrize(
+    ("elbow", "shoulder_y"),
+    [
+        pytest.param(105, BAR + 0.04, id="elbows not bent enough"),
+        pytest.param(70, BAR + 0.15, id="shoulders far below the hands"),
+    ],
+)
+def test_a_pull_up_needs_both_bent_arms_and_high_shoulders(elbow, shoulder_y):
+    person = Person("pull-up")
+    for part in there_and_back(1.0) * 3:
+        hang = BAR + 0.30
+        person.show(*arms(170 - (170 - elbow) * part, hang - (hang - shoulder_y) * part, BAR))
+    assert person.result == (0, 0, {"pull higher": 3})
 
 
 def test_lowering_the_arms_on_the_floor_is_not_a_pull_up():

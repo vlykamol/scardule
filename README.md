@@ -117,12 +117,27 @@ Use `--db`: the default, `activity_intelligence.db`, is a file tracked by Git in
 
 **Camera position:** 2–3 metres away, from the side or a slight diagonal, with your head to your ankles in frame.
 
-- **Pull-ups:** from the front or back, with your hands, head and hips in frame the whole time.
+- **Push-ups:** hands on the floor. With them raised on kettlebells or handles, reps are not counted.
+- **Pull-ups:** from the front or back, with your hands, shoulders and hips in frame the whole time. A pull-up counts when your elbows bend to about a right angle and your shoulders come up close to your hands.
 - **Crunches:** from the side, with the camera low, your knees bent and your feet still. Very gentle crunches are not counted.
 - **Side planks:** facing the camera, with both shoulders in frame. The limits come from very little footage so far, so check the time with a stopwatch.
 - Only one person should be in view.
 
 **macOS:** the first run asks for camera access and then exits. Allow it, then run the command again.
+
+### Test a video
+
+A web page on your computer for seeing why a video's reps were or were not counted:
+
+```bash
+python -m activity_intelligence.devtools.server
+```
+
+Open the address it prints and upload a video. It shows the video with the skeleton, a timeline of counted and missed reps, and graphs of the angles against the limits in the exercise file. Changing the exercise reruns the rules without reading the video again. Under **Edit the exercise file** you can change limits or states, try them on the video, and compare the counts with the saved file. Built-in files are never changed: save your copy under a new name, and it goes to `~/scardule-tester/exercises`. The app can use it with `--exercise-dir ~/scardule-tester/exercises --exercise <name>`.
+
+Videos and their pictures are copied to `~/scardule-tester` (change with `--folder`); delete folders there to free space. Nothing is sent anywhere.
+
+Videos saved with `--record` state 30 frames per second even when the camera delivered fewer. For correct times, enter the real rate: the number of frames divided by the seconds the session ran.
 
 ### Controls
 
