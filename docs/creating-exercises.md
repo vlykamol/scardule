@@ -73,6 +73,8 @@ Time comes from the video, so the result does not depend on the frame rate.
 | `name` | yes | Used with `--exercise`. Small letters, digits and hyphens |
 | `display_name` | yes | Shown on screen |
 | `met` | yes | Energy use, for the calorie estimate ([Compendium of Physical Activities](https://pacompendium.com/)) |
+| `orientation` | no | How to stand a phone to film it: `portrait` (upright, for standing or hanging) or `landscape` (on its side, for exercises along the floor). Default `portrait`. The phone app asks for it and checks it |
+| `camera` | no | How the camera and picture should be. See [Camera and frame](#camera-and-frame) |
 | `measurements` | yes | What to measure |
 | `depth` | yes | An `angle` or `tilt` measurement. Its smallest value is saved with each rep |
 | `start` | yes | State where a rep begins and ends |
@@ -82,6 +84,27 @@ Time comes from the video, so the result does not depend on the frame rate.
 | `min_confidence` | no | Skip frames where the pose is less clear than this, 0 to 1 (0.5) |
 | `lost_seconds` | no | Drop the rep if the person is not clear for longer than this (1.0) |
 | `min_rep_seconds` | no | Do not count a rep quicker than this (0). `squat.yaml` uses it against false reps made while getting into place |
+
+### Camera and frame
+
+```yaml
+camera:
+  view: side        # side | front | either
+  hint: Side-on, head to ankles in view
+  visible: [shoulder, hip, knee, ankle]
+  top_margin: 0.25
+```
+
+| Setting | Needed | Meaning |
+|---|---|---|
+| `view` | yes | Where the camera looks from: `side`, `front`, or `either` (front or back) |
+| `hint` | yes | How to set up the camera, in a few plain words |
+| `visible` | yes | Joints that must all be in view, with the names measurements use but without `left_` or `right_`. At least one |
+| `top_margin` | no | No listed joint may be higher than this fraction of the picture height, 0 to 0.5 (0). Use it when the body rises during a rep: in a pull-up the head goes above the hands |
+
+A joint is in view if the left or the right one has a confidence of 0.5 or more and is inside the picture. The phone app checks this live. `view` is not checked from the picture in the tester.
+
+The tester has a **Camera and frame** step that fills in these settings and `orientation`, writes them into the file, and shows whether the current video frame passes.
 
 ### Measurements
 

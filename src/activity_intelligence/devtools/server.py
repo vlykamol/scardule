@@ -22,6 +22,7 @@ from ..exercises import available_exercises
 from ..pose.interface import PoseEstimator
 from ..tracking.definition import DefinitionError, load_definition_text
 from .analyze import evaluate, read_video
+from .camera import read_camera, write_camera
 from .exercise_files import ExerciseFiles
 from .scores import score_all
 
@@ -210,6 +211,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._json({"id": self._upload(parse_qs(url.query))}, 201)
         elif url.path == "/api/exercises":
             self._json({"name": self.server.exercises.save(self._text())}, 201)
+        elif url.path == "/api/camera":
+            self._camera()
         elif url.path == "/api/score":
             self._score()
         elif match and info and match[2] == "/result":
@@ -230,6 +233,16 @@ class _Handler(BaseHTTPRequestHandler):
         truth = {"exercise": exercise, "expected": expected}
         self.server.store.change(run_id, truth=truth, last=None)
         self._json(truth)
+
+    def _camera(self) -> None:
+        """Read the camera settings of an exercise text, or put new ones into it."""
+        sent = json.loads(self._text())
+        text = sent.get("text") if isinstance(sent, dict) else None
+        if not isinstance(text, str):
+            raise ValueError("Send the exercise file as 'text'")
+        if "settings" in sent:
+            text = write_camera(text, sent["settings"])
+        self._json({"text": text, **read_camera(text)})
 
     def _score(self) -> None:
         """Score every video, and also with the exercise being edited if one is sent."""

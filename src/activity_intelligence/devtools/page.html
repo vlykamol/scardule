@@ -31,7 +31,8 @@
   table { border-collapse: collapse; width: 100%; } td, th { text-align: left; padding: 4px 8px;
     border-bottom: 1px solid #2b323c; } tbody tr { cursor: pointer; }
   .good { color: #6fd193; } .bad { color: #ff8b8b; }
-  #message { white-space: pre-wrap; } #message.wrong { color: #ff8b8b; }
+  #message { white-space: pre-wrap; } #message.wrong, #camera-message.wrong { color: #ff8b8b; }
+  fieldset { border: 1px solid #3a424d; border-radius: 6px; margin: 0 0 10px; }
 </style>
 </head>
 <body>
@@ -62,6 +63,7 @@
           <option value="1" selected>1x</option><option value="2">2x</option></select>
         <span id="now"></span>
       </div>
+      <div id="framing" aria-live="polite"></div>
     </div>
     <div><div id="summary"></div><ul id="events"></ul></div>
   </div>
@@ -77,6 +79,23 @@
       below without saving, its videos are scored with your changes too.</p>
     <table><thead><tr><th>Video</th><th>Exercise</th><th>True</th><th>Last time</th><th>Now</th><th>Your changes</th></tr></thead>
       <tbody id="rows"></tbody></table>
+  </details>
+  <details id="camera">
+    <summary>Camera and frame</summary>
+    <p class="muted">How the phone should film this exercise. Changes are written into the exercise file below,
+      and the video above shows whether the current frame passes.</p>
+    <div class="row">
+      <label>Phone <select id="orientation"><option value="portrait">portrait (upright)</option>
+        <option value="landscape">landscape (on its side)</option></select></label>
+      <label>View <select id="view"><option value="side">side</option><option value="front">front</option>
+        <option value="either">front or back (either)</option></select></label>
+      <label>Top margin (0 to 0.5) <input id="margin" type="number" min="0" max="0.5" step="0.01" style="width: 80px"></label>
+    </div>
+    <div class="row">
+      <label style="flex: 1">Hint <input id="hint" type="text" style="width: 85%"></label>
+    </div>
+    <fieldset class="row"><legend>Joints that must be in view</legend><span id="joints" class="row"></span></fieldset>
+    <p id="camera-message" class="muted"></p>
   </details>
   <details id="editor">
     <summary>Edit the exercise file</summary>
@@ -96,6 +115,7 @@
 <script>
 const $ = id => document.getElementById(id);
 const COLORS = { counted: "#4caf72", poor: "#e0a93b", missed: "#e05a5a" };
+const JOINTS = ["mouth","shoulder","elbow","wrist","hip","knee","ankle"];
 const BONES = [["shoulder","elbow"],["elbow","wrist"],["shoulder","hip"],["hip","knee"],["knee","ankle"]];
 let savedText = "", savedLine = "", result = null, run = null, index = 0, playing = false, clock = 0, last = 0, request = 0;
 const picture = new Image();
@@ -186,9 +206,78 @@ async function loadText() {
   $("text").value = text;
   savedText = $("text").value;
   tell("");
+  await queueCamera(false);
 }
 
-const send = url => get(url, { method: "POST", headers: { "X-Tester": "1" }, body: $("text").value });
+function cameraSays(text, wrong) { $("camera-message").textContent = text; $("camera-message").className = wrong ? "wrong" : "muted"; }
+const checkedJoints = () => [...$("joints").querySelectorAll("input:checked")].map(box => box.value);
+
+function buildJoints(chosen) {
+  $("joints").replaceChildren(...JOINTS.map(name => {
+    const label = document.createElement("label"), box = document.createElement("input");
+    box.type = "checkbox"; box.value = name; box.checked = chosen.includes(name);
+    box.onchange = () => { framing(); queueCamera(true); };
+    label.append(box, " " + name);
+    return label;
+  }));
+}
+
+// One request at a time, so that an older answer never replaces a newer change
+let cameraWork = Promise.resolve();
+function queueCamera(write) {
+  cameraWork = cameraWork.then(() => syncCamera(write)).catch(e => cameraSays(e.message, true));
+  return cameraWork;
+}
+
+// Fills the fields from the file's text, or with `write` first puts the fields into it
+async function syncCamera(write) {
+  const text = $("text").value, body = { text };
+  if (write) body.settings = { orientation: $("orientation").value, view: $("view").value,
+    hint: $("hint").value, visible: checkedJoints(),
+    top_margin: $("margin").value === "" ? 0 : Number($("margin").value) };
+  const data = await get("/api/camera", { method: "POST", headers: { "X-Tester": "1" }, body: JSON.stringify(body) });
+  if ($("text").value !== text) return;  // Edited meanwhile
+  if (write) {
+    $("text").value = data.text;
+    cameraSays("Written into the exercise file below. Not saved yet.");
+  } else {
+    const camera = data.camera || { view: "side", hint: "", visible: [], top_margin: 0 };
+    $("orientation").value = data.orientation; $("view").value = camera.view;
+    $("hint").value = camera.hint; $("margin").value = camera.top_margin;
+    buildJoints(camera.visible);
+    cameraSays(data.camera ? "" : "This file has no camera section yet. Give a hint and tick joints to add one.");
+    framing();
+  }
+}
+
+// Which listed joints the current frame is missing or has too high
+function checkFrame(points, visible, margin) {
+  const missing = [], high = [];
+  for (const joint of visible) {
+    const seen = ["left_" + joint, "right_" + joint].map(n => points[n]).filter(p => p && p[2] >= 0.5 && p[0] >= 0 && p[0] <= 1 && p[1] >= 0 && p[1] <= 1);
+    if (!seen.length) missing.push(joint);
+    else if (seen.some(p => p[1] < margin)) high.push(joint);
+  }
+  return { missing, high };
+}
+
+function framing() { if (result) draw(); }
+
+function showFraming(points) {
+  const visible = checkedJoints(), line = $("framing");
+  if (!visible.length) { line.textContent = ""; return; }
+  const { missing, high } = checkFrame(points, visible, Number($("margin").value));
+  const problems = [];
+  if (missing.length) problems.push("not in view: " + missing.join(", "));
+  if (high.length) problems.push("above the top margin: " + high.join(", "));
+  line.textContent = problems.length ? "Framing fails, " + problems.join("; ") : "Framing passes";
+  line.className = problems.length ? "bad" : "good";
+}
+
+const send = async url => {
+  await cameraWork;  // A field just changed may still be on its way into the text
+  return get(url, { method: "POST", headers: { "X-Tester": "1" }, body: $("text").value });
+};
 
 async function tryText() {
   const mine = ++request;
@@ -229,6 +318,7 @@ function cell(text, ok) {
 
 async function scoreAll() {
   $("scored").textContent = "Scoring…";
+  await cameraWork;
   const rows = await get("/api/score", { method: "POST", headers: { "X-Tester": "1" }, body: edited() ? $("text").value : "" });
   $("rows").replaceChildren(...rows.map(r => {
     const line = document.createElement("tr");
@@ -281,6 +371,14 @@ function draw() {
       }
     }
   }
+  const margin = Number($("margin").value);
+  if (margin > 0 && checkedJoints().length) {
+    c.strokeStyle = c.fillStyle = "#ff7ad9"; c.setLineDash([8, 6]);
+    c.beginPath(); c.moveTo(0, margin * canvas.height); c.lineTo(canvas.width, margin * canvas.height); c.stroke();
+    c.setLineDash([]); c.font = "13px system-ui";
+    c.fillText("top margin " + margin, 6, margin * canvas.height - 4);
+  }
+  showFraming(frame.points);
 }
 
 function cursor(c, width, height) {
@@ -364,6 +462,9 @@ $("runs").onchange = () => show($("runs").value).catch(e => say(e.message));
 $("exercise").onchange = () => loadText().then(analyse).catch(e => say(e.message));
 $("keep").onclick = () => keepTruth().catch(e => { $("scored").textContent = e.message; });
 $("score").onclick = () => scoreAll().catch(e => { $("scored").textContent = e.message; });
+for (const id of ["orientation", "view", "hint", "margin"])
+  $(id).onchange = () => { framing(); queueCamera(true); };
+$("text").onchange = () => queueCamera(false);
 $("try").onclick = () => tryText().catch(e => tell(e.message, true));
 $("save").onclick = () => saveText().catch(e => tell(e.message, true));
 $("revert").onclick = () => loadText().then(analyse).catch(e => tell(e.message, true));

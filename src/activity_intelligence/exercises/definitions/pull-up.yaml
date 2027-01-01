@@ -2,6 +2,12 @@
 name: pull-up
 display_name: Pull-up
 met: 7.5  # 2024 Adult Compendium of Physical Activities, vigorous calisthenics
+orientation: portrait  # How to stand the phone. Hanging, so the body is tall
+camera:
+  view: either
+  hint: Front or back, whole body, with empty space above the bar
+  visible: [wrist, elbow, shoulder, hip]
+  top_margin: 0.25  # The head rises above the hands at the top, so leave room for it
 
 measurements:
   elbow: {angle: [shoulder, elbow, wrist]}

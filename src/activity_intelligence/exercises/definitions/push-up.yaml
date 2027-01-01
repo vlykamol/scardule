@@ -2,6 +2,12 @@
 name: push-up
 display_name: Push-up
 met: 8.0
+orientation: landscape  # How to stand the phone. Lying along the floor, so the body is wide
+camera:
+  view: side
+  hint: Side view, whole body in view, hands on the floor
+  visible: [shoulder, elbow, wrist, hip, ankle]
+  top_margin: 0.02
 
 measurements:
   elbow: {angle: [shoulder, elbow, wrist]}
