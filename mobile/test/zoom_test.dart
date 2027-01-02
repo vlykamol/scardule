@@ -25,4 +25,11 @@ void main() {
     expect(cameraFor(phone, front: false, zoom: 2).name, 'wide');
     expect(cameraFor(phone, front: true, zoom: 2).name, 'front');
   });
+
+  test('a front ultra wide, as on the iPhone 17, gives the front its own 0.5', () {
+    final both = [camera('front ultra', CameraLensDirection.front, CameraLensType.ultraWide), ...phone];
+    expect(zoomSteps(both, front: true, maxZoom: 16), [0.5, 1, 2]);
+    expect(cameraFor(both, front: true, zoom: 0.5).name, 'front ultra');
+    expect(cameraFor(both, front: true, zoom: 1).name, 'front');
+  });
 }

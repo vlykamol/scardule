@@ -18,6 +18,8 @@ bool isApple(BuildContext context) => Theme.of(context).platform == TargetPlatfo
 class SideMenu extends StatelessWidget {
   const SideMenu({
     super.key,
+    required this.onProgress,
+    required this.onRoadmap,
     required this.onLock,
     required this.onStreak,
     required this.onHistory,
@@ -25,6 +27,7 @@ class SideMenu extends StatelessWidget {
     required this.onExit,
   });
 
+  final VoidCallback onProgress, onRoadmap;
   final VoidCallback onStreak, onLock, onHistory, onSettings, onExit;
 
   /// Closes the menu, then does what was chosen.
@@ -62,6 +65,8 @@ class SideMenu extends StatelessWidget {
                     child: Text('Scardule', style: TextStyle(fontSize: 34, fontWeight: FontWeight.bold)),
                   ),
                   section([
+                    tile('Roadmap', onRoadmap),
+                    tile('Progress', onProgress),
                     tile('Streak', onStreak),
                     tile('App lock', onLock),
                     tile('History', onHistory),
@@ -82,6 +87,8 @@ class SideMenu extends StatelessWidget {
 
   Widget _material(BuildContext context) {
     final entries = <VoidCallback>[
+      onRoadmap,
+      onProgress,
       onStreak,
       onLock,
       onHistory,
@@ -98,6 +105,8 @@ class SideMenu extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(28, 16, 16, 4),
           child: Text('Scardule', style: Theme.of(context).textTheme.titleLarge),
         ),
+        item(Icons.map_outlined, 'Roadmap'),
+        item(Icons.bar_chart, 'Progress'),
         item(Icons.local_fire_department_outlined, 'Streak'),
         item(Icons.lock_outline, 'App lock'),
         item(Icons.history, 'History'),

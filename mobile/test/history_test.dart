@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -37,6 +38,43 @@ void main() {
     final cleared = await History.open(folder.path);
     expect(cleared.records, isEmpty);
     expect(cleared.bodyWeightKg, 72.5);
+  });
+
+  test('a history saved before totals were kept loses nothing and is added up', () async {
+    // Exactly as the previous version of the app wrote it: no "days".
+    final old = [for (var i = 3; i > 0; i--) record(i).toJson()];
+    file().writeAsStringSync(jsonEncode({'bodyWeightKg': 70, 'records': old}));
+
+    final history = await History.open(folder.path);
+    expect(history.records.map((r) => r.toJson()).toList(), old);
+    expect(history.bodyWeightKg, 70);
+    final all = history.between(null, DateTime(2027, 1, 2))['squat']!;
+    expect((all.sets, all.reps), (3, 24));
+    expect(all.calories, closeTo(11.7, 1e-9));
+
+    // The next save keeps the old workouts, and they are not counted twice after it.
+    await history.add(record(4));
+    final again = await History.open(folder.path);
+    expect(again.records.map((r) => r.toJson()).skip(1).toList(), old);
+    expect(again.on(DateTime(2027, 1, 1))['squat']!.reps, 32);
+    expect(again.bodyWeightKg, 70);
+  });
+
+  test('totals outlive the workouts that are trimmed, and follow the period', () async {
+    final history = await History.open(folder.path);
+    for (var i = 0; i <= History.maxRecords; i++) {
+      await history.add(record(i));
+    }
+    final now = DateTime(2027, 1, 2, 9);
+    for (final (period, reps) in [
+      (Period.today, null),
+      (Period.week, 8 * 501),
+      (Period.year, 8 * 501),
+      (Period.all, 8 * 501),
+    ]) {
+      expect(history.between(startOf(period, now), now)['squat']?.reps, reps, reason: '$period');
+    }
+    expect((await History.open(folder.path)).between(null, now)['squat']!.reps, 8 * 501);
   });
 
   test('keeps only the newest 500', () async {

@@ -33,11 +33,12 @@ works with rotation lock on. It asks you to turn the phone, and counts nothing u
 
 1. Choose the exercise and set the phone up as it says. Each exercise file has a `camera:`
    section, and the app warns when you do not fit the picture that way.
-2. Tap **Start**. There are 10 seconds to get into place, then counting begins.
+2. Tap **Start**. There are 5 seconds to get into place (3 to 20, chosen above Start), then
+   counting begins.
 3. Tap **Stop** for the result. Only the time between countdown and Stop is counted and
    logged.
 
-The menu (top left) holds the exercises, History, Settings and Exit. Planks are timed, and
+The menu (top right) holds Roadmap, Progress, Streak, App lock, History, Settings and Exit. Planks are timed, and
 left and right side planks separately. Above Start, pick the zoom the phone offers (0.5× needs the back ultra wide lens). On
 iPhone, History and Settings close with a swipe. Finished workouts are kept on the phone (the last 500);
 calories are estimated once a body weight is set. Controls are Apple's on iPhone and Material's
@@ -47,12 +48,19 @@ The picture fills the screen, which crops its edges: what you see is what is jud
 **Exit** closes the app. The frame around the screen is green when you fit the picture
 and red when you do not. Apple does not accept apps that close themselves, so take it
 out before any App Store release. **Settings** holds the camera, GPU and
-**Show details** (speed figures) switches.
+**Show details** (speed figures) switches, and **Center Stage**, which makes the front camera
+follow you.
 
 ## Home screen
 
 The app opens on the streak, the app lock and the exercises. The camera runs only after an
 exercise is chosen, and goes off when the result shows.
+
+## Roadmaps and progress
+
+Menu > **Roadmap**: exercises done one after another, each ending at its goal, on chosen
+weekdays with a reminder (up to 8 roadmaps). Menu > **Progress**: reps and time held by day,
+week, month, year and since the start. Totals are kept by day and never trimmed.
 
 ## Streak
 
@@ -122,4 +130,7 @@ Each session's body points (no pictures) are saved on the phone. In the Files ap
 
 ## Not included
 
-Plank timing, voice, history, and Android.
+Voice, accounts or sync, and Android.
+
+`lib/camera_report.dart`, with `camera_formats.txt` written by `AppDelegate.swift`, is a
+temporary diagnostic: camera settings and brightness figures kept on the phone, no pictures.

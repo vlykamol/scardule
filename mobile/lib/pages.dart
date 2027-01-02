@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'app_lock.dart';
 import 'history.dart';
 import 'menu.dart';
+import 'settings.dart';
 import 'streak.dart';
 
 Route<void> pageRoute(BuildContext context, Widget page) => isApple(context)
@@ -67,7 +68,7 @@ class HistoryPage extends StatefulWidget {
 
 class _HistoryPageState extends State<HistoryPage> {
   Future<void> _clear() async {
-    final sure = await ask(context, 'Delete all saved workouts?', yes: 'Delete', no: 'Keep');
+    final sure = await ask(context, 'Delete all saved workouts and totals?', yes: 'Delete', no: 'Keep');
     if (!sure) return;
     await widget.history?.clear();
     if (mounted) setState(() {});
@@ -107,6 +108,7 @@ class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
     required this.history,
+    this.settings,
     required this.backCamera,
     required this.gpu,
     required this.details,
@@ -116,6 +118,7 @@ class SettingsPage extends StatefulWidget {
   });
 
   final History? history;
+  final Settings? settings;
   final bool backCamera, gpu, details;
   final ValueChanged<bool> onBackCamera, onGpu, onDetails;
 
@@ -157,6 +160,16 @@ class _SettingsPageState extends State<SettingsPage> {
     body: ListView(
       children: [
         _switch('Back camera', _back, (on) => widget.onBackCamera(_back = on)),
+        if (widget.settings case final settings?)
+          SwitchListTile.adaptive(
+            title: const Text('Center Stage'),
+            subtitle: const Text('The front camera follows you'),
+            value: settings.centerStage,
+            onChanged: (on) {
+              setState(() => settings.centerStage = on);
+              settings.save().ignore();
+            },
+          ),
         _switch('Use GPU', _gpu, (on) => widget.onGpu(_gpu = on)),
         _switch('Show details', _details, (on) => widget.onDetails(_details = on)),
         ListTile(
@@ -381,7 +394,7 @@ class _StreakPageState extends State<StreakPage> {
   @override
   Widget build(BuildContext context) {
     final words = MaterialLocalizations.of(context);
-    final days = workoutDays(widget.history?.records.map((r) => r.when) ?? const []);
+    final days = widget.history?.days ?? const <DateTime>{};
     final current = currentStreak(days, _today);
     final length = DateTime(_month.year, _month.month + 1, 0).day;
     // Blank cells before the 1st, in the week order of the phone's language.

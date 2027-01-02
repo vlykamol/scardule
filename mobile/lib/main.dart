@@ -15,22 +15,28 @@ import 'counting/counting.dart';
 import 'exercise_icons.dart';
 import 'framing.dart';
 import 'app_lock.dart';
+import 'camera_report.dart';
 import 'history.dart';
 import 'home.dart';
 import 'menu.dart';
 import 'pages.dart';
 import 'phone_pose.dart';
 import 'pose_service.dart';
+import 'routines.dart';
 import 'session_log.dart';
+import 'settings.dart';
 import 'skeleton_painter.dart';
 import 'speed_meter.dart';
 import 'ui.dart';
 import 'zoom.dart';
 
-/// Time to get into place after pressing Start.
-const countdownSeconds = 10;
-
 const _shadow = [Shadow(blurRadius: 12, color: Colors.black)];
+
+/// Heavier, for large text over the picture with little tint behind it.
+const _outline = [
+  Shadow(blurRadius: 4, color: Colors.black),
+  Shadow(blurRadius: 16, color: Colors.black),
+];
 
 void _quit() => exit(0);
 
@@ -75,13 +81,23 @@ class WorkoutScreen extends StatefulWidget {
   const WorkoutScreen({
     super.key,
     required this.session,
-    required this.exercise,
+    this.exercise = '',
+    this.steps = const [],
+    this.from = 0,
+    this.onStepDone,
     this.challenge = false,
     this.idleAfter = idleLimit,
   });
 
   final Session session;
   final String exercise;
+
+  /// A roadmap's exercises, done in order from [from]. Empty for a single exercise.
+  final List<RoutineStep> steps;
+  final int from;
+
+  /// Told how many of the roadmap's steps are now finished.
+  final ValueChanged<int>? onStepDone;
 
   /// This set unlocks the apps.
   final bool challenge;
@@ -93,7 +109,15 @@ class WorkoutScreen extends StatefulWidget {
 
 class _WorkoutScreenState extends State<WorkoutScreen> with WidgetsBindingObserver {
   final _clock = Stopwatch()..start();
-  late final String _exercise = widget.exercise;
+  late int _step = widget.from;
+  RoutineStep? get _stepNow => _step < widget.steps.length ? widget.steps[_step] : null;
+  String get _exercise => _stepNow?.exercise ?? widget.exercise;
+
+  /// The running step has reached its target.
+  bool _stepDone = false;
+
+  /// What the countdown now running began at.
+  int _countFrom = 1;
   ExerciseDefinition? _definition;
   ExerciseCounter? _counter;
   History? get _history => widget.session.history;
@@ -123,6 +147,10 @@ class _WorkoutScreenState extends State<WorkoutScreen> with WidgetsBindingObserv
   PoseService? _pose;
   SessionLog? _log;
   SpeedMeter _speed = SpeedMeter();
+  final _report = CameraReport();
+
+  /// Center Stage is on for the open camera.
+  bool _staged = false;
   PoseUpdate? _last;
   String? _error;
   bool get _front => widget.session.front;
@@ -142,7 +170,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> with WidgetsBindingObserv
   bool _running = false;
   double _startedAt = 0;
 
-  final _framing = SteadyWarning();
+  var _framing = SteadyWarning();
   Size _screen = const Size(390, 844);
 
   bool get _busy => _running || _countdown != null;
@@ -162,26 +190,54 @@ class _WorkoutScreenState extends State<WorkoutScreen> with WidgetsBindingObserv
 
   bool _isBusy() => _busy;
 
-  /// Stops the workout and unlocks, once enough reps are counted.
-  void _checkChallenge() {
+  /// The reps, or seconds of a hold, that end this set. Null if it runs until Stop.
+  int? get _goal {
     final lock = _lock;
+    // Not if the exercise was changed in the settings since this set began.
+    if (_challenge && lock != null && lock.exercise == _exercise) {
+      return lock.isHold ? lock.holdSeconds : lock.reps;
+    }
+    return _stepNow?.target;
+  }
+
+  /// Stops the set once its goal is counted, and unlocks or ticks off the step.
+  void _checkGoal() {
     final counter = _counter;
-    if (!_challenge || lock == null || counter == null) return;
-    // The exercise was changed in the settings since this set began.
-    if (lock.exercise != _exercise) return;
+    final goal = _goal;
+    if (goal == null || counter == null) return;
     final done = switch (counter) {
-      RepCounter() => counter.reps >= lock.reps,
-      HoldCounter() => counter.totalSeconds >= lock.holdSeconds,
+      RepCounter() => counter.reps >= goal,
+      HoldCounter() => counter.totalSeconds >= goal,
       _ => false,
     };
     if (!done) return;
+    final step = _stepNow;
+    if (step != null) _stepDone = true;
     _finish();
+    if (step != null) {
+      widget.onStepDone?.call(_step + 1);
+      return;
+    }
+    final lock = _lock!;
     _challenge = false;
     _notice = 'Unlocked for ${lock.minutes} minutes.\nOpen your app again.';
     lock
         .earn(DateTime.now())
         .then((_) => widget.session.publish())
         .catchError((Object e) => _fail('$e'));
+  }
+
+  /// On to the roadmap's next exercise.
+  void _next() {
+    setState(() {
+      _step++;
+      _stepDone = false;
+      _result = null;
+      _definition = null;
+      _counter = null;
+      _framing = SteadyWarning();
+    });
+    _wake();
   }
 
   void _tick() {
@@ -196,6 +252,15 @@ class _WorkoutScreenState extends State<WorkoutScreen> with WidgetsBindingObserv
       if (_ticks++ % 10 == 0) _checkHeat();
       setState(() {});
     }
+  }
+
+  int get _delay => widget.session.settings?.countdown ?? 5;
+
+  void _setDelay(int seconds) {
+    final settings = widget.session.settings;
+    if (settings == null) return;
+    setState(() => settings.countdown = seconds);
+    settings.save().catchError((Object e) => _fail('Could not save: $e'));
   }
 
   void _startCountdown() {
@@ -216,7 +281,9 @@ class _WorkoutScreenState extends State<WorkoutScreen> with WidgetsBindingObserv
     setState(() {
       _result = null;
       _notice = null;
-      _countdown = countdownSeconds;
+      _stepDone = false;
+      _countFrom = _delay;
+      _countdown = _delay;
     });
   }
 
@@ -348,10 +415,13 @@ class _WorkoutScreenState extends State<WorkoutScreen> with WidgetsBindingObserv
     );
 
     final cameras = await availableCameras();
-    // The front camera has no ultra wide step.
-    if (_front && _zoom < 1) _zoom = 1;
+    // Not every side of every phone has an ultra wide lens.
+    if (_zoom < 1 && !hasUltraWide(cameras, front: _front)) _zoom = 1;
+    // Center Stage has the most room to follow in the widest front camera.
+    final follow = _front && (widget.session.settings?.centerStage ?? false);
+    if (follow) await _centerStage(null);
     final camera = CameraController(
-      cameraFor(cameras, front: _front, zoom: _zoom),
+      cameraFor(cameras, front: _front, zoom: follow ? 0.5 : _zoom),
       ResolutionPreset.medium, // 480p: enough for the model, and less to move around
       enableAudio: false,
       fps: cameraFps,
@@ -360,11 +430,15 @@ class _WorkoutScreenState extends State<WorkoutScreen> with WidgetsBindingObserv
     try {
       await camera.initialize();
       final most = await camera.getMaxZoomLevel();
-      _zooms = zoomSteps(cameras, front: _front, maxZoom: most);
-      if (_zoom > 1) await camera.setZoomLevel(_zoom.clamp(1, most));
+      _staged = follow && await _centerStage(camera.description.name);
+      // It frames by itself, so no zoom is offered with it.
+      _zooms = _staged ? const [] : zoomSteps(cameras, front: _front, maxZoom: most);
+      if (!_staged && _zoom > 1) await camera.setZoomLevel(_zoom.clamp(1, most));
       _captured = null;
       await _orientCamera(camera);
+      _report.opened(cameras, camera, staged: _staged);
       await camera.startImageStream((image) {
+        _report.frame(image, (name) => screenChannel.invokeMethod<String>('cameraState', name));
         // No work for the model while the phone is the wrong way round.
         if (_phoneProblem != null) return;
         if (!_running) {
@@ -381,6 +455,14 @@ class _WorkoutScreenState extends State<WorkoutScreen> with WidgetsBindingObserv
     // Kept even if the screen has gone, so that the stop which follows closes it.
     _camera = camera;
     if (mounted) setState(() {});
+  }
+
+  Future<bool> _centerStage(String? camera) async {
+    try {
+      return await screenChannel.invokeMethod<bool>('centerStage', camera) ?? false;
+    } on Object {
+      return false; // Only the iPhone app has the other end of this.
+    }
   }
 
   Future<void> _load(String name) async {
@@ -451,6 +533,10 @@ class _WorkoutScreenState extends State<WorkoutScreen> with WidgetsBindingObserv
       () async {
         if (camera?.value.isStreamingImages ?? false) await camera!.stopImageStream();
       },
+      () async {
+        if (_staged) await _centerStage(null);
+        _staged = false;
+      },
       () async => camera?.dispose(),
       () async => pose?.close(),
       () async => log?.close(),
@@ -472,6 +558,10 @@ class _WorkoutScreenState extends State<WorkoutScreen> with WidgetsBindingObserv
     });
   }
 
+  /// Lets a test stand in for the camera and model.
+  @visibleForTesting
+  void seePose(PoseUpdate update) => _update(update);
+
   void _update(PoseUpdate update) {
     // Nothing is counted while the phone is the wrong way round.
     if (!mounted || _phoneProblem != null) return;
@@ -484,7 +574,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> with WidgetsBindingObserv
     );
     if (_running) {
       _counter?.update(update.frame);
-      _checkChallenge();
+      _checkGoal();
       _log?.add(update.frame, {
         'e': _exercise,
         'cam': _front ? 'front' : 'back',
@@ -528,8 +618,8 @@ class _WorkoutScreenState extends State<WorkoutScreen> with WidgetsBindingObserv
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [Colors.black87, Colors.transparent, Colors.transparent, Colors.black87],
-                    stops: [0, 0.28, 0.68, 1],
+                    colors: [Colors.black54, Colors.transparent, Colors.transparent, Colors.black54],
+                    stops: [0, 0.18, 0.78, 1],
                   ),
                 ),
               ),
@@ -608,6 +698,10 @@ class _WorkoutScreenState extends State<WorkoutScreen> with WidgetsBindingObserv
     final now = DateTime.now();
     final left = _notice == null ? null : _lock?.timeLeft(now);
     final hold = holdExercises.contains(r.exercise);
+    final next = _stepDone && _step + 1 < widget.steps.length ? widget.steps[_step + 1] : null;
+    final complete = _stepDone && next == null;
+    final today = _history?.on(now)[r.exercise];
+    final ever = _history?.between(null, now)[r.exercise];
     return SafeArea(
       minimum: const EdgeInsets.all(16),
       child: Column(
@@ -630,9 +724,23 @@ class _WorkoutScreenState extends State<WorkoutScreen> with WidgetsBindingObserv
                       const Icon(Icons.check_circle, size: 96, color: green),
                     const SizedBox(height: 16),
                     Text(
-                      left == null ? '${exerciseTitle(r.exercise)} done' : 'Apps unlocked',
+                      left != null
+                          ? 'Apps unlocked'
+                          : complete
+                          ? 'Roadmap complete'
+                          : '${exerciseTitle(r.exercise)} done',
                       style: const TextStyle(fontSize: 30, fontWeight: FontWeight.bold),
                     ),
+                    if (today != null && ever != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Text(
+                          hold
+                              ? 'Today ${minutes(today.holdSeconds)}  ·  All time ${minutes(ever.holdSeconds)}'
+                              : 'Today ${today.reps}  ·  All time ${ever.reps}',
+                          style: const TextStyle(color: orange, fontSize: 22, fontWeight: FontWeight.w600),
+                        ),
+                      ),
                     if (_notice != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 6),
@@ -659,11 +767,14 @@ class _WorkoutScreenState extends State<WorkoutScreen> with WidgetsBindingObserv
             if (r.calories > 0) Stat(r.calories.toStringAsFixed(1), 'kcal'),
           ]),
           const SizedBox(height: 12),
-          _button('Done', () => Navigator.pop(context), Colors.white),
+          if (next != null)
+            _button('Next: ${next.label}', _next, Colors.white)
+          else
+            _button('Done', () => Navigator.pop(context), Colors.white),
           TextButton(
-            onPressed: _again,
+            onPressed: next != null ? () => Navigator.pop(context) : _again,
             style: TextButton.styleFrom(foregroundColor: Colors.white),
-            child: const Text('Again'),
+            child: Text(next != null ? 'Stop here' : 'Again'),
           ),
         ],
       ),
@@ -689,34 +800,53 @@ class _WorkoutScreenState extends State<WorkoutScreen> with WidgetsBindingObserv
     mainAxisAlignment: MainAxisAlignment.center,
     children: [
       for (final step in _zooms)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Semantics(
-            button: true,
-            selected: step == _zoom,
-            child: GestureDetector(
-              onTap: () => _setZoom(step),
-              child: Container(
-                width: 44,
-                height: 44,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: step == _zoom ? Colors.white : Colors.black54,
-                ),
-                child: Text(
-                  '${step == step.roundToDouble() ? step.toInt() : step}×',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: step == _zoom ? Colors.black : Colors.white,
-                  ),
-                ),
-              ),
+        _choice(
+          '${step == step.roundToDouble() ? step.toInt() : step}×',
+          step == _zoom,
+          () => _setZoom(step),
+        ),
+    ],
+  );
+
+  /// How long after Start before counting begins.
+  Widget _delayPicker() => FittedBox(
+    fit: BoxFit.scaleDown,
+    child: Row(
+      children: [
+        const Icon(Icons.timer_outlined, size: 22, color: Colors.white70),
+        const SizedBox(width: 6),
+        for (final seconds in Settings.countdowns)
+          _choice('${seconds}s', seconds == _delay, () => _setDelay(seconds)),
+      ],
+    ),
+  );
+
+  Widget _choice(String label, bool selected, VoidCallback onTap) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 3),
+    child: Semantics(
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 44,
+          height: 44,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: selected ? Colors.white : Colors.black54,
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: selected ? Colors.black : Colors.white,
             ),
           ),
         ),
-    ],
+      ),
+    ),
   );
 
   /// The back button, and which exercise this is.
@@ -737,7 +867,9 @@ class _WorkoutScreenState extends State<WorkoutScreen> with WidgetsBindingObserv
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
-                exerciseTitle(_exercise),
+                _stepNow == null
+                    ? exerciseTitle(_exercise)
+                    : '${exerciseTitle(_exercise)}  ·  ${_step + 1} of ${widget.steps.length}',
                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, shadows: _shadow),
               ),
               Text(
@@ -775,68 +907,137 @@ class _WorkoutScreenState extends State<WorkoutScreen> with WidgetsBindingObserv
     );
   }
 
+  /// The framing warning that is due, split into its short order and the rest.
+  (String, String)? get _warning {
+    final text = _framing.shown;
+    if (_frameColor != red || text == null) return null;
+    final [first, ...rest] = text.split('\n');
+    return (first, rest.join(' '));
+  }
+
   /// The middle: how to set up, the countdown, or the count.
   Widget _main(ExerciseCounter counter) {
     if (_running) return _score(counter);
     if (_countdown != null) return _counting();
     final hint = _definition?.camera?.hint ?? '';
+    final step = _stepNow;
+    final warning = _warning;
     return Column(
       children: [
         const SizedBox(height: 8),
-        if (_challenge) _pill('Do ${_lock?.goal} to unlock', orange, 20),
+        if (_challenge) _pill('Do ${_lock?.goal} to unlock', orange, 22),
+        if (step != null) _pill('Goal: ${step.label}', orange, 22),
+        Expanded(
+          // The request to turn the phone covers this space by itself.
+          child: _phoneProblem != null
+              ? const SizedBox()
+              : warning != null
+              ? _billboard(warning.$1, warning.$2, red)
+              : _frameColor == green
+              ? _billboard('Ready', 'You fit the picture', green)
+              : hint.isEmpty
+              ? const SizedBox()
+              : _billboard('', hint, Colors.white),
+        ),
         const SizedBox(height: 8),
-        if (hint.isNotEmpty)
-          Panel(
-            color: Colors.black54,
-            padding: 14,
-            child: Text(
-              hint,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              style: const TextStyle(fontSize: 15),
-            ),
-          ),
       ],
     );
   }
 
-  Widget _counting() => Center(
-    child: FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Column(
-        children: [
-          Ring(
-            value: _countdown! / countdownSeconds,
-            size: 260,
-            color: orange,
-            child: Text(
-              '$_countdown',
-              style: const TextStyle(fontSize: 130, fontWeight: FontWeight.w300, fontFeatures: figures),
-            ),
+  /// A message that fills the space, to be read from across the room.
+  Widget _billboard(String title, String detail, Color color) => LayoutBuilder(
+    builder: (context, box) => Center(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Container(
+          width: box.maxWidth,
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.28),
+            borderRadius: BorderRadius.circular(28),
           ),
-          const SizedBox(height: 14),
-          const Text('Get into place', style: TextStyle(fontSize: 24, shadows: _shadow)),
-        ],
+          child: Column(
+            children: [
+              if (title.isNotEmpty)
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 56,
+                    height: 1.1,
+                    fontWeight: FontWeight.w800,
+                    color: color,
+                    shadows: _outline,
+                  ),
+                ),
+              if (detail.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(
+                    detail,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 30,
+                      height: 1.2,
+                      fontWeight: FontWeight.w600,
+                      shadows: _outline,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     ),
   );
 
+  Widget _counting() {
+    final warning = _warning;
+    return Column(
+      children: [
+        Expanded(
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Ring(
+                value: _countdown! / _countFrom,
+                size: 260,
+                color: orange,
+                child: Text(
+                  '$_countdown',
+                  style: const TextStyle(fontSize: 130, fontWeight: FontWeight.w300, fontFeatures: figures),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: warning != null
+              ? _billboard(warning.$1, warning.$2, red)
+              : _billboard('Get into place', '', Colors.white),
+        ),
+      ],
+    );
+  }
+
   /// Large enough to read from two or three metres. The ring fills towards the reps that
   /// unlock; for a hold it goes round once a minute.
   Widget _score(ExerciseCounter counter) {
+    final goal = _goal;
     final (big, value) = switch (counter) {
-      // Towards unlocking it is all the holds together that count.
-      HoldCounter() when _challenge => (
+      // Towards a goal it is all the holds together that count.
+      HoldCounter() when goal != null => (
         minutes(counter.totalSeconds),
-        counter.totalSeconds / (_lock?.holdSeconds ?? 1),
+        counter.totalSeconds / goal,
       ),
       HoldCounter() => (minutes(counter.currentSeconds), counter.currentSeconds % 60 / 60),
       RepCounter() => (
         '${counter.reps}',
-        _challenge ? counter.reps / (_lock?.reps ?? 1) : (counter.reps > 0 ? 1.0 : 0.0),
+        goal != null ? counter.reps / goal : (counter.reps > 0 ? 1.0 : 0.0),
       ),
       _ => ('', 0.0),
     };
+    final warning = _warning;
     return Column(
       children: [
         Expanded(
@@ -859,18 +1060,21 @@ class _WorkoutScreenState extends State<WorkoutScreen> with WidgetsBindingObserv
                         fontFeatures: figures,
                       ),
                     ),
-                    if (_challenge)
+                    if (goal != null)
                       Text(
-                        counter is HoldCounter
-                            ? 'of ${minutes((_lock?.holdSeconds ?? 0).toDouble())}'
-                            : 'of ${_lock?.reps}', style: const TextStyle(fontSize: 26, color: faint)),
+                        counter is HoldCounter ? 'of ${minutes(goal.toDouble())}' : 'of $goal',
+                        style: const TextStyle(fontSize: 26, color: faint),
+                      ),
                   ],
                 ),
               ),
             ),
           ),
         ),
-        if (counter.feedback.isNotEmpty) _pill(counter.feedback, orange, 26),
+        if (warning != null)
+          _pill(warning.$1, red, 40)
+        else if (counter.feedback.isNotEmpty)
+          _pill(counter.feedback, orange, 36),
         const SizedBox(height: 10),
       ],
     );
@@ -901,22 +1105,21 @@ class _WorkoutScreenState extends State<WorkoutScreen> with WidgetsBindingObserv
 
   /// The bottom, or the right side when wide: warnings and the one main button.
   Widget _side(bool wide) {
-    final color = _pose == null ? null : _frameColor;
     final column = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_error != null) Center(child: _pill(_error!, Colors.orangeAccent, 14)),
         if (_heat >= 2)
-          Center(child: _pill('Your phone is hot. Take a break.', Colors.orangeAccent, 15)),
-        if (color == red)
-          Center(child: _pill(_framing.shown!.replaceAll('\n', ' '), Colors.white, 17)),
-        if (color == green && !_busy)
-          Center(child: _pill('You fit the picture', green, 15)),
+          Center(child: _pill('Your phone is hot. Take a break.', Colors.orangeAccent, 22)),
         if (_running && _counter != null) _figures(_counter!),
         if (_details) _stats(),
         const SizedBox(height: 14),
         if (!_busy && _pose != null && _zooms.length > 1) _zoomPicker(),
+        if (!_busy && widget.session.settings != null) ...[
+          const SizedBox(height: 8),
+          _delayPicker(),
+        ],
         const SizedBox(height: 14),
         _mainButton(),
         const SizedBox(height: 8),
@@ -974,23 +1177,20 @@ class _WorkoutScreenState extends State<WorkoutScreen> with WidgetsBindingObserv
   );
 
   /// Covers the middle, leaving the buttons free.
-  Widget _turnPrompt(String problem) => Center(
-    child: Container(
-      margin: const EdgeInsets.all(24),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(24)),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.screen_rotation, size: 40),
-          const SizedBox(height: 10),
-          Text(problem, textAlign: TextAlign.center, style: const TextStyle(fontSize: 22)),
-          const SizedBox(height: 6),
-          const Text('Counting is paused', style: TextStyle(color: Colors.white60)),
-        ],
+  Widget _turnPrompt(String problem) {
+    final wide = _screen.width > _screen.height;
+    return IgnorePointer(
+      child: SafeArea(
+        minimum: const EdgeInsets.all(16),
+        child: Padding(
+          padding: wide
+              ? const EdgeInsets.only(top: 52, right: 272)
+              : const EdgeInsets.only(top: 60, bottom: 190),
+          child: _billboard(problem.replaceAll('\n', ' '), 'Counting is paused', Colors.white),
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _stats() {
     final last = _last;

@@ -82,6 +82,8 @@ void main() {
     await tester.pump();
     final card = find.text('${exercise[0].toUpperCase()}${exercise.substring(1)}');
     await tester.scrollUntilVisible(card, 200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(card);
+    await tester.pumpAndSettle();
     await tester.tap(card);
     await settle(tester);
   }
@@ -106,10 +108,10 @@ void main() {
     await choose(tester, 'push-up');
     await hold(tester, _upright, _tall);
     expect(find.textContaining('Turn the phone sideways'), findsOneWidget);
-    expect(find.textContaining('Side view, whole body'), findsOneWidget);
 
     await hold(tester, _sideways, _wide);
     expect(find.text('Counting is paused'), findsNothing);
+    expect(find.textContaining('Side view, whole body'), findsOneWidget);
     for (final exercise in ['squat', 'pull-up', 'crunch']) {
       await choose(tester, exercise);
       await hold(tester, _sideways, _wide);
@@ -142,14 +144,14 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('Start counts down ten seconds, and Stop gives the result', (tester) async {
+  testWidgets('Start counts down five seconds, and Stop gives the result', (tester) async {
     await open(tester);
     await choose(tester, 'squat');
     await hold(tester, _upright, _tall);
     await tester.tap(find.text('Start'));
     await tester.pump();
-    expect(find.text('10'), findsOneWidget);
-    for (var second = 0; second < 9; second++) {
+    expect(find.text('5'), findsOneWidget);
+    for (var second = 0; second < 4; second++) {
       await tester.pump(const Duration(seconds: 1));
     }
     expect(find.text('Get into place'), findsOneWidget);
@@ -169,7 +171,9 @@ void main() {
     expect(find.text('Start'), findsOneWidget);
     await tester.tap(find.byTooltip('Back'));
     await settle(tester);
-    expect(find.text('0 day streak'), findsOneWidget);
+    // Home again, still scrolled to the card that was tapped, with its counts.
+    expect(find.text('Squat'), findsOneWidget);
+    expect(find.text('0 today'), findsWidgets);
     await tester.pumpWidget(const SizedBox());
   });
 

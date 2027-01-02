@@ -12,7 +12,7 @@ set -euo pipefail
 
 app=com.vlykamol.scardule
 backups="${SCARDULE_BACKUPS:-$HOME/Scardule-backups}"
-files=(history.json app_lock.json)
+files=(history.json app_lock.json routines.json settings.json)
 cd "$(dirname "$0")/.."
 
 phone="${SCARDULE_PHONE:-}"
@@ -30,7 +30,7 @@ print(phones[0] if len(phones) == 1 else "")' "$list")
 fi
 
 copy() { # from|to, source, destination
-  xcrun devicectl device copy "$1" --device "$phone" --domain-type appDataContainer \
+  xcrun devicectl device copy "$1" --device "$phone" --timeout 60 --domain-type appDataContainer \
     --domain-identifier "$app" --source "$2" --destination "$3" >/dev/null 2>&1
 }
 

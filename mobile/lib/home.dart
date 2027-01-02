@@ -13,6 +13,10 @@ import 'live.dart';
 import 'main.dart';
 import 'menu.dart';
 import 'pages.dart';
+import 'progress_page.dart';
+import 'routine_pages.dart';
+import 'routines.dart';
+import 'settings.dart';
 import 'streak.dart';
 import 'ui.dart';
 
@@ -20,6 +24,8 @@ import 'ui.dart';
 class Session {
   History? history;
   AppLock? lock;
+  Routines? routines;
+  Settings? settings;
   bool front = true, gpu = false, details = false;
 
   /// Set by a workout screen: whether it is counting down or counting.
@@ -31,7 +37,7 @@ class Session {
   /// Tells the widgets and the Lock Screen what has changed.
   Future<void> publish() async {
     final now = DateTime.now();
-    final days = workoutDays(history?.records.map((r) => r.when) ?? const []);
+    final days = history?.days ?? const <DateTime>{};
     final today = dayOf(now);
     await Live.update(
       streak: currentStreak(days, now),
@@ -74,6 +80,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // The iPhone side says when a tap on its alert asks for the challenge.
     lockChannel.setMethodCallHandler((call) async {
       if (call.method == 'challenge') await _takeChallenge();
+      if (call.method == 'routine') await _takeRoutine();
     });
   }
 
@@ -92,6 +99,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _session.lock?.apply(DateTime.now());
     _changed();
     _takeChallenge();
+    _takeRoutine();
   }
 
   Future<void> _open() async {
@@ -108,8 +116,70 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     } catch (e) {
       debugPrint('No app lock: $e');
     }
+    try {
+      _session.settings = await Settings.open();
+      _session.routines = await Routines.open();
+    } catch (e) {
+      debugPrint('No roadmaps: $e');
+    }
     _changed();
+    await _remindRoutines();
     await _takeChallenge();
+    await _takeRoutine();
+  }
+
+  /// Hands the phone the roadmap alerts, asking to send them the first time.
+  Future<void> _remindRoutines() async {
+    final routines = _session.routines;
+    if (routines == null) return;
+    final reminders = routines.reminders;
+    try {
+      if (reminders.isNotEmpty) await lockChannel.invokeMethod<bool>('askToNotify');
+      await lockChannel.invokeMethod<void>('schedule', reminders);
+    } on MissingPluginException {
+      // No alerts on this phone.
+    } on PlatformException catch (e) {
+      debugPrint('No roadmap alerts: $e');
+    }
+  }
+
+  /// Starts the roadmap whose alert was tapped.
+  Future<void> _takeRoutine() async {
+    String? id;
+    try {
+      id = await lockChannel.invokeMethod<String>('takeRoutine');
+    } on MissingPluginException {
+      return;
+    }
+    if (id == null || !mounted || (_session.busy?.call() ?? false)) return;
+    final routine = _session.routines?.all.where((r) => r.id == id).firstOrNull;
+    if (routine != null) await _playFromTop(routine);
+  }
+
+  /// Leaves whatever page is open, then runs the roadmap.
+  Future<void> _playFromTop(Routine routine) async {
+    Navigator.popUntil(context, (route) => route.isFirst);
+    await _play(routine);
+  }
+
+  /// Runs today's remaining exercises of a roadmap, or all of them again.
+  Future<void> _play(Routine routine) async {
+    final routines = _session.routines;
+    if (routines == null || routine.steps.isEmpty) return;
+    final day = DateTime.now();
+    var from = routines.doneSteps(routine.id, day);
+    if (from >= routine.steps.length) from = 0;
+    await _visit(
+      WorkoutScreen(
+        session: _session,
+        steps: routine.steps,
+        from: from,
+        idleAfter: widget.idleAfter,
+        onStepDone: (done) => routines
+            .markDone(routine.id, day, done)
+            .catchError((Object e) => debugPrint('Could not save: $e')),
+      ),
+    );
   }
 
   void _changed() {
@@ -156,10 +226,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final lock = _session.lock;
-    final days = workoutDays(_session.history?.records.map((r) => r.when) ?? const []);
+    final days = _session.history?.days ?? const <DateTime>{};
     return Scaffold(
       backgroundColor: Colors.black,
       drawer: SideMenu(
+        onProgress: _progress,
+        onRoadmap: _roadmap,
         onLock: () {
           if (lock != null) _visit(AppLockPage(lock: lock, onChallenge: _challenge));
         },
@@ -168,6 +240,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         onSettings: () => _visit(
           SettingsPage(
             history: _session.history,
+            settings: _session.settings,
             backCamera: !_session.front,
             gpu: _session.gpu,
             details: _session.details,
@@ -202,6 +275,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
             const SizedBox(height: 12),
             _streak(days),
+            const SizedBox(height: 12),
+            _totals(),
+            const SizedBox(height: 12),
+            _todayPlan(),
             if (lock != null) ...[const SizedBox(height: 12), _lockCard(lock)],
             const SizedBox(height: 20),
             for (var i = 0; i < exercises.length; i += 2) ...[
@@ -253,6 +330,97 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         ],
       ),
+    );
+  }
+
+  void _progress() => _visit(ProgressPage(history: _session.history));
+
+  void _roadmap() {
+    final routines = _session.routines;
+    if (routines == null) return;
+    _visit(
+      RoutinesPage(
+        routines: routines,
+        onStart: _playFromTop,
+        onChanged: _remindRoutines,
+      ),
+    );
+  }
+
+  /// Reps and time held today, this week and since the start.
+  Widget _totals() {
+    final now = DateTime.now();
+    Stat figure(Period period, String label) {
+      var reps = 0;
+      var held = 0.0;
+      final totals = _session.history?.between(startOf(period, now), now) ?? const <String, Totals>{};
+      for (final total in totals.values) {
+        reps += total.reps;
+        held += total.holdSeconds;
+      }
+      return Stat('$reps', held > 0 ? '$label · ${minutes(held)} held' : label, color: green, size: 34);
+    }
+
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        onTap: _progress,
+        child: StatRow([
+          figure(Period.today, 'reps today'),
+          figure(Period.week, 'this week'),
+          figure(Period.all, 'all time'),
+        ]),
+      ),
+    );
+  }
+
+  /// Today's roadmaps, or the way to make one.
+  Widget _todayPlan() {
+    final now = DateTime.now();
+    final due = _session.routines?.on(now) ?? const <Routine>[];
+    Widget row(IconData icon, Color color, String title, String detail, VoidCallback onTap) => Panel(
+      onTap: onTap,
+      child: Row(
+        children: [
+          Icon(icon, size: 32, color: color),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                Text(detail, style: const TextStyle(color: faint)),
+              ],
+            ),
+          ),
+          const Icon(Icons.chevron_right, color: faint),
+        ],
+      ),
+    );
+    if (due.isEmpty) {
+      return row(Icons.map_outlined, faint, 'Roadmap', 'Nothing planned for today', _roadmap);
+    }
+    return Column(
+      children: [
+        for (final routine in due)
+          Padding(
+            padding: EdgeInsets.only(bottom: routine == due.last ? 0 : 12),
+            child: Builder(
+              builder: (context) {
+                final done = _session.routines!.doneSteps(routine.id, now);
+                final all = routine.steps.length;
+                final next = done < all ? 'next ${routine.steps[done].label}' : 'done for today';
+                return row(
+                  done >= all ? Icons.check_circle : Icons.play_circle_fill,
+                  done >= all ? green : orange,
+                  '${routine.name}  ·  ${routine.time}',
+                  '$done of $all, $next',
+                  () => _play(routine),
+                );
+              },
+            ),
+          ),
+      ],
     );
   }
 
@@ -330,14 +498,37 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _exercise(String name) => Panel(
-    onTap: () => _workout(name),
-    child: Column(
-      children: [
-        ExerciseIcon(name, color: holdExercises.contains(name) ? orange : green, size: 64),
-        const SizedBox(height: 10),
-        Text(exerciseTitle(name), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
-      ],
-    ),
-  );
+  /// An exercise's card, with what has been done of it today and since the start.
+  Widget _exercise(String name) {
+    final hold = holdExercises.contains(name);
+    final color = hold ? orange : green;
+    final now = DateTime.now();
+    String count(Period period) {
+      final total = _session.history?.between(startOf(period, now), now)[name];
+      return hold ? minutes(total?.holdSeconds ?? 0) : '${total?.reps ?? 0}';
+    }
+
+    return Panel(
+      onTap: () => _workout(name),
+      child: Column(
+        children: [
+          ExerciseIcon(name, color: color, size: 64),
+          const SizedBox(height: 10),
+          Text(exerciseTitle(name), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              '${count(Period.today)} today',
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: color, fontFeatures: figures),
+            ),
+          ),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text('${count(Period.all)} all time', style: const TextStyle(color: faint)),
+          ),
+        ],
+      ),
+    );
+  }
 }
