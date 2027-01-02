@@ -2,6 +2,12 @@
 name: crunch
 display_name: Crunch
 met: 2.8  # 2024 Adult Compendium of Physical Activities, light calisthenics
+orientation: landscape  # How to stand the phone. Lying on the floor, so the body is wide
+camera:
+  view: side
+  hint: Side view, camera low, knees bent
+  visible: [shoulder, hip, knee]
+  top_margin: 0.02
 
 measurements:
   back: {tilt: [shoulder, hip]}  # 0 = lying flat, 90 = upright

@@ -4,6 +4,12 @@ name: side-plank
 display_name: Side plank
 kind: hold
 met: 2.8  # 2024 Adult Compendium of Physical Activities: light effort calisthenics (plank)
+orientation: landscape  # How to stand the phone. Lying along the floor, so the body is wide
+camera:
+  view: front
+  hint: Face the camera, head to ankles in view
+  visible: [shoulder, hip, ankle]
+  top_margin: 0.02
 
 measurements:
   body_tilt: {tilt: [shoulder, ankle], min_visibility: 0.5}

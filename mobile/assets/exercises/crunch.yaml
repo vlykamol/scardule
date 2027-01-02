@@ -1,0 +1,71 @@
+# Crunch, seen from the side. The file format is explained in docs/creating-exercises.md.
+name: crunch
+display_name: Crunch
+met: 2.8  # 2024 Adult Compendium of Physical Activities, light calisthenics
+orientation: landscape  # How to stand the phone. Lying on the floor, so the body is wide
+camera:
+  view: side
+  hint: Side view, camera low, knees bent
+  visible: [shoulder, hip, knee]
+  top_margin: 0.02
+
+measurements:
+  back: {tilt: [shoulder, hip]}  # 0 = lying flat, 90 = upright
+  hip: {angle: [shoulder, hip, knee]}
+  knee: {angle: [hip, knee, ankle]}
+  # Compared with the length of the leg. Negative = feet above the hips
+  feet_below_hips: {drop: [hip, ankle], relative_to: [hip, knee, ankle]}
+
+depth: hip
+
+start: lying
+states:
+  # The lift is small, so it is compared with the person's own lying position. On video, the
+  # back read 0-6 at rest from the side and 14-19 from a diagonal, and rose by 21-28. Very
+  # gentle crunches rose by only 4, too close to the noise to count.
+  lying:
+    pose:
+      back: {max: 22, max_change: 7}  # The change applies when coming back down
+      knee: {max: 120}
+    previous: lowering
+    next: lifting
+    hint: lie still with your knees bent
+  lifting:
+    pose:
+      back: {min_change: 7}
+    previous: lying
+    next: top
+  top:
+    pose:
+      back: {min_change: 12}  # Lifting only the legs closes the hip, but not this
+      hip: {max_change: -8}
+    min_seconds: 0.1
+    max_seconds: 10  # Longer means the person sat up and stayed there
+    previous: lifting
+    next: lowering
+    missed: lift your shoulders higher
+  lowering:
+    pose:
+      back: {max_change: 10}
+    previous: top
+    next: lying
+
+form:
+  # Swinging the legs up is a different exercise. On video it raised the feet by about 0.25,
+  # and real crunches by less than 0.1.
+  - pose:
+      feet_below_hips: {min_change: -0.15}
+    message: keep your feet still
+    grace_seconds: 0.2
+  # A sit-up counts, but not as done right
+  - pose:
+      back: {max: 50}
+    message: keep your lower back down
+    required: false
+
+attempt:
+  during:
+    back: {min_change: 7}
+  always:
+    back: {max: 60}
+    knee: {max: 130}

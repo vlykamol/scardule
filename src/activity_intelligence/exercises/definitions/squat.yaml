@@ -2,6 +2,12 @@
 name: squat
 display_name: Squat
 met: 5.0  # 2024 Adult Compendium of Physical Activities, code 02052
+orientation: portrait  # How to stand the phone. Standing, so the body is tall
+camera:
+  view: side
+  hint: Side-on or slightly diagonal, head to ankles in view
+  visible: [shoulder, hip, knee, ankle]
+  top_margin: 0.02
 
 measurements:
   knee: {angle: [hip, knee, ankle]}

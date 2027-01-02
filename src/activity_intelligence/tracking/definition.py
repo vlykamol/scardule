@@ -63,6 +63,23 @@ Pose = Mapping[str, Limits]  # Measurement name -> allowed range
 
 
 @dataclass(frozen=True)
+class CameraSetup:
+    """How the camera and picture should be when the exercise is filmed.
+
+    Attributes:
+        view: Where the camera looks from: "side", "front" or "either" (front or back).
+        hint: How to set up the camera, shown on screen.
+        visible: Joints that must all be in the picture.
+        top_margin: No listed joint may be higher than this fraction of the picture height.
+    """
+
+    view: str
+    hint: str
+    visible: tuple[str, ...]
+    top_margin: float = 0.0
+
+
+@dataclass(frozen=True)
 class State:
     """One step of an exercise.
 
@@ -123,6 +140,8 @@ class ExerciseDefinition:
         lost_seconds: A rep is dropped if the pose is unclear for longer than this.
         min_rep_seconds: A rep quicker than this is not counted. Missed reps are reported
             however quick they were.
+        orientation: How to stand a phone to film it: "portrait" or "landscape".
+        camera: How the camera and picture should be, or None if the file does not say.
     """
 
     name: str
@@ -137,6 +156,8 @@ class ExerciseDefinition:
     min_confidence: float = 0.5
     lost_seconds: float = 1.0
     min_rep_seconds: float = 0.0
+    orientation: str = "portrait"
+    camera: CameraSetup | None = None
 
 
 @dataclass(frozen=True)
@@ -174,6 +195,8 @@ class HoldDefinition:
     start_hint: str = ""
     min_confidence: float = 0.5
     per_side: bool = False
+    orientation: str = "portrait"
+    camera: CameraSetup | None = None
 
 
 AnyDefinition = ExerciseDefinition | HoldDefinition
@@ -219,11 +242,19 @@ def parse_definition(data: Any) -> AnyDefinition:
     if kind not in ("reps", "hold"):
         raise DefinitionError(f"kind: must be 'reps' or 'hold'; got {kind!r}")
 
+    orientation = top.text("orientation", "portrait")
+    if orientation not in ("portrait", "landscape"):
+        raise DefinitionError(
+            f"orientation: must be 'portrait' or 'landscape'; got {orientation!r}"
+        )
+
+    camera = _parse_camera(top.section("camera")) if top.has("camera") else None
+
     measurements = {
         key: _parse_measurement(section) for key, section in top.sections("measurements")
     }
     if kind == "hold":
-        return _parse_hold_definition(top, name, measurements)
+        return _parse_hold_definition(top, name, measurements, orientation, camera)
 
     start = top.text("start")
     states = [_parse_state(key, sec, measurements) for key, sec in top.sections("states")]
@@ -241,6 +272,8 @@ def parse_definition(data: Any) -> AnyDefinition:
         min_confidence=top.number("min_confidence", 0.5, at_least=0, at_most=1),
         lost_seconds=top.number("lost_seconds", 1.0, above=0),
         min_rep_seconds=top.number("min_rep_seconds", 0.0, at_least=0),
+        orientation=orientation,
+        camera=camera,
     )
     attempt.finish()
     top.finish()
@@ -257,6 +290,8 @@ def _parse_hold_definition(
     top: "_Section",
     name: str,
     measurements: Mapping[str, Measurement],
+    orientation: str,
+    camera: CameraSetup | None,
 ) -> HoldDefinition:
     hold = top.section("hold")
     raw_rules = hold.section_list("rules")
@@ -286,9 +321,28 @@ def _parse_hold_definition(
         start_hint=start_hint,
         min_confidence=top.number("min_confidence", 0.5, at_least=0, at_most=1),
         per_side=per_side,
+        orientation=orientation,
+        camera=camera,
     )
     top.finish()
     return definition
+
+
+def _parse_camera(section: "_Section") -> CameraSetup:
+    view = section.text("view")
+    if view not in ("side", "front", "either"):
+        raise section.error("view", f"must be side, front or either; got {view!r}")
+    hint = section.text("hint")
+    visible = section.joints("visible")
+    if not visible:
+        raise section.error("visible", "needs at least one joint")
+    if any(joint.startswith(("left_", "right_")) for joint in visible):
+        raise section.error("visible", "leave out left_ and right_; either side counts")
+    if len(set(visible)) != len(visible):
+        raise section.error("visible", "lists a joint twice")
+    top_margin = section.number("top_margin", 0.0, at_least=0, at_most=0.5)
+    section.finish()
+    return CameraSetup(view=view, hint=hint, visible=visible, top_margin=top_margin)
 
 
 def _parse_measurement(section: "_Section") -> Measurement:
